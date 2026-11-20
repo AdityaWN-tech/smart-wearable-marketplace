@@ -834,12 +834,12 @@ Update this section while working. Use real results only.
 | Data integration / demo mode | Done (demo) | All records fictional and labelled DEMO DATA; global footer disclaimer; source register. |
 | Responsive and accessibility QA | Partial | No horizontal overflow on all routes at 1440/820/390px (fixed pipeline board leak). Labels/aria present; no formal contrast/screen-reader audit. |
 | Build / lint / tests | Done | tsc --noEmit clean, eslint clean, next build clean (12 static pages). No test suite exists. |
-| GitHub repository and push | Not started | |
+| GitHub repository and push | Done | Private repo created with gh; main pushed and verified via git ls-remote. |
 | Vercel Preview deployment | Not started | |
 | Vercel Production deployment | Not started | |
 | Final verification / handover | Not started | |
 
-**Final repository URL:** _Fill only after verified._  
-**Final branch / commit:** _Fill only after verified._  
+**Final repository URL:** https://github.com/AdityaWN-tech/smart-wearable-marketplace (private)  
+**Final branch / commit:** main / 1607311 (initial)  
 **Vercel Preview URL:** _Fill only after verified._  
 **Vercel Production URL:** _Fill only after verified._
