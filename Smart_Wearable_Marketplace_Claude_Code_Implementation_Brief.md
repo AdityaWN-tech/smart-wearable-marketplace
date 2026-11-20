@@ -835,11 +835,11 @@ Update this section while working. Use real results only.
 | Responsive and accessibility QA | Partial | No horizontal overflow on all routes at 1440/820/390px (fixed pipeline board leak). Labels/aria present; no formal contrast/screen-reader audit. |
 | Build / lint / tests | Done | tsc --noEmit clean, eslint clean, next build clean (12 static pages). No test suite exists. |
 | GitHub repository and push | Done | Private repo created with gh; main pushed and verified via git ls-remote. |
-| Vercel Preview deployment | Not started | |
-| Vercel Production deployment | Not started | |
-| Final verification / handover | Not started | |
+| Vercel Preview deployment | Skipped | First CLI deploy of the new project was promoted straight to production by Vercel; deployment-specific URL is behind Vercel Authentication (302). |
+| Vercel Production deployment | Done | New project `smart-wearable-marketplace` (no existing app/domain affected). Status Ready. |
+| Final verification / handover | Done | Live site checked in headless Chrome: 9 routes load, 0 horizontal overflow, no console/network errors, globe renders, marker click opens drawer. |
 
 **Final repository URL:** https://github.com/AdityaWN-tech/smart-wearable-marketplace (private)  
 **Final branch / commit:** main / 1607311 (initial)  
-**Vercel Preview URL:** _Fill only after verified._  
-**Vercel Production URL:** _Fill only after verified._
+**Vercel Preview URL:** n/a (see table)  
+**Vercel Production URL:** https://smart-wearable-marketplace.vercel.app
