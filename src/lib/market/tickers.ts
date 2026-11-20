@@ -27,7 +27,7 @@ export const TICKERS: Ticker[] = [
   { symbol: "ABT", name: "Abbott", group: "health", wearable: "FreeStyle Libre CGM" },
   { symbol: "PODD", name: "Insulet", group: "health", wearable: "Omnipod wearable insulin pump" },
   { symbol: "IRTC", name: "iRhythm", group: "health", wearable: "Zio wearable ECG patch" },
-  { symbol: "MASI", name: "Masimo", group: "health", wearable: "Pulse-oximetry wearables" },
+  { symbol: "TNDM", name: "Tandem Diabetes Care", group: "health", wearable: "Wearable insulin pumps" },
   { symbol: "QCOM", name: "Qualcomm", group: "components", wearable: "Wearable SoCs and connectivity" },
   { symbol: "NXPI", name: "NXP Semiconductors", group: "components", wearable: "Low-power MCUs, NFC" },
   { symbol: "STM", name: "STMicroelectronics", group: "components", wearable: "MEMS sensors, MCUs" },
