@@ -11,6 +11,7 @@ import type { Filters, RegionId } from "@/lib/types";
 import { DemoBadge, IconButton, cx } from "../ui";
 import type { GlobeHandle } from "./GlobeCanvas";
 import { MarketSummary } from "./MarketSummary";
+import { CHORO_BUCKETS, countSignalsByCountry } from "./choropleth";
 
 const GlobeCanvas = dynamic(() => import("./GlobeCanvas").then((m) => m.GlobeCanvas), {
   ssr: false,
@@ -20,8 +21,8 @@ const GlobeCanvas = dynamic(() => import("./GlobeCanvas").then((m) => m.GlobeCan
 function GlobeSkeleton({ label }: { label: string }) {
   return (
     <div className="flex h-full w-full items-center justify-center" role="status">
-      <div className="relative flex aspect-square w-[min(70%,420px)] items-center justify-center rounded-full bg-gradient-to-br from-soft to-[#cfe5fa] shadow-[inset_-20px_-30px_60px_rgba(20,90,156,0.18)]">
-        <span className="animate-pulse text-[15px] font-medium text-primary-deep">{label}</span>
+      <div className="relative flex aspect-square w-[min(72%,520px)] items-center justify-center rounded-full bg-[radial-gradient(circle_at_35%_30%,#3b82c4,#0b2a52_70%)] shadow-[0_0_80px_rgba(111,184,255,0.45),inset_-30px_-40px_80px_rgba(0,0,0,0.5)]">
+        <span className="animate-pulse text-[15px] font-medium text-white/90">{label}</span>
       </div>
     </div>
   );
@@ -77,8 +78,32 @@ export function TimeSelect({ value, onChange, id }: { value: Filters["timeWindow
   );
 }
 
+export function TimePills({ value, onChange }: { value: Filters["timeWindow"]; onChange: (v: Filters["timeWindow"]) => void }) {
+  return (
+    <div role="radiogroup" aria-label="Time window" className="flex h-10 items-center rounded-xl border border-line bg-white p-0.5">
+      {TIME_WINDOWS.map((t) => (
+        <button
+          key={t.id}
+          type="button"
+          role="radio"
+          aria-checked={value === t.id}
+          title={t.label}
+          onClick={() => onChange(t.id)}
+          className={cx(
+            "h-full rounded-[10px] px-2.5 text-sm font-medium tabular-nums transition-colors",
+            value === t.id ? "bg-primary text-white shadow-sm" : "text-muted hover:bg-softer hover:text-ink",
+          )}
+        >
+          {t.short}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function GlobeCard() {
   const { markers, arcs, layerCounts, companies, signals } = useFiltered();
+  const countryCounts = useMemo(() => countSignalsByCountry(signals), [signals]);
   const filters = useStore((s) => s.filters);
   const setFilters = useStore((s) => s.setFilters);
   const layers = useStore((s) => s.layers);
@@ -184,7 +209,7 @@ export function GlobeCard() {
       aria-labelledby="globe-title"
       className={cx(
         "card relative flex flex-col overflow-hidden",
-        expanded ? "fixed inset-2 z-[55] sm:inset-4" : "h-[560px] sm:h-[600px] xl:h-[640px]",
+        expanded ? "fixed inset-2 z-[55] sm:inset-4" : "h-[720px] sm:h-[720px] xl:h-[780px]",
       )}
     >
       {/* Header */}
@@ -196,7 +221,7 @@ export function GlobeCard() {
           <p className="text-[15px] text-muted">Brands, manufacturers, suppliers, buyers, R&D and demand signals</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <TimeSelect value={filters.timeWindow} onChange={(timeWindow) => setFilters({ timeWindow })} />
+          <TimePills value={filters.timeWindow} onChange={(timeWindow) => setFilters({ timeWindow })} />
           <RegionSelect value={filters.region} onChange={(region) => setFilters({ region, country: "all" })} />
           {countries.length > 0 && (
             <select aria-label="Country" value={filters.country} onChange={(e) => setFilters({ country: e.target.value })} className="h-10 rounded-xl border border-line bg-white px-3 text-[15px]">
@@ -221,7 +246,10 @@ export function GlobeCard() {
           aria-label="Interactive 3D globe. Arrow keys rotate, plus and minus zoom, 0 resets. Use the marker list for keyboard selection."
           onKeyDown={onKey}
           className="absolute inset-0 cursor-grab touch-none active:cursor-grabbing"
-          style={{ background: "radial-gradient(ellipse at 50% 45%, #ffffff 0%, #eef6fe 55%, #e4f0fc 100%)" }}
+          style={{
+            background:
+              "radial-gradient(ellipse at 50% 50%, rgba(40,90,160,0.55) 0%, rgba(8,22,48,0.2) 45%, rgba(3,8,20,0) 70%), url(/textures/night-sky.jpg) center/cover, #030814",
+          }}
         >
           {!webgl ? (
             <WebGLFallback markers={markers} onPick={(m) => onSelect(m)} reason="WebGL is not available in this browser, so the 3D globe can’t render." />
@@ -245,6 +273,7 @@ export function GlobeCard() {
                 height={size.h}
                 offsetX={layersOpen && size.w > 760 ? Math.min(150, size.w * 0.13) : 0}
                 markers={markers}
+                countryCounts={countryCounts}
                 arcs={arcs}
                 showArcs={showArcs}
                 selectedId={selectedMarkerId}
@@ -302,6 +331,20 @@ export function GlobeCard() {
           <p className="mt-2 rounded-lg bg-white/80 px-2 py-1 text-xs text-muted">
             {markers.length} markers · {companies.length} companies · {signals.length} signals <DemoBadge className="ml-1 !px-1.5 !py-0 !text-[10px]" />
           </p>
+        </div>
+
+        {/* Choropleth legend */}
+        <div className="pointer-events-none absolute bottom-3 left-1/2 z-10 hidden -translate-x-1/2 sm:block">
+          <div className="pointer-events-auto flex items-center gap-3 whitespace-nowrap rounded-xl border border-white/15 bg-[#071a33]/75 px-3 py-1.5 text-xs text-white/85 shadow-lg backdrop-blur">
+            <span className="font-medium">Signals by country ({TIME_WINDOWS.find((t) => t.id === filters.timeWindow)?.short})</span>
+            {[...CHORO_BUCKETS].reverse().map((b) => (
+              <span key={b.label} className="flex items-center gap-1">
+                <span className="h-3 w-3 rounded-sm" style={{ background: b.swatch }} aria-hidden />
+                {b.label}
+              </span>
+            ))}
+            <span className="text-white/60">· {Object.keys(countryCounts).length} countries · demo data</span>
+          </div>
         </div>
 
         {/* Controls */}

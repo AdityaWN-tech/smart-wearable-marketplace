@@ -3,12 +3,13 @@
 // Browser-only WebGL globe. Loaded via next/dynamic({ ssr: false }) from GlobeCard.
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import Globe, { type GlobeMethods } from "react-globe.gl";
-import { MeshPhongMaterial, Color } from "three";
+import { AmbientLight, Color, DirectionalLight, MeshPhongMaterial, TextureLoader } from "three";
 import { feature } from "topojson-client";
 import type { Topology, GeometryCollection } from "topojson-specification";
 import countriesTopo from "world-atlas/countries-110m.json";
 import type { Arc, Marker } from "@/lib/selectors";
 import { LAYER_BY_ID, REGION_VIEW } from "@/lib/taxonomy";
+import { fillFor } from "./choropleth";
 
 const GLOBE_R = 100;
 const MIN_ALT = 0.32;
@@ -19,6 +20,13 @@ const topo = countriesTopo as unknown as Topology<{ countries: GeometryCollectio
 const COUNTRIES = (feature(topo, topo.objects.countries) as unknown as GeoJSON.FeatureCollection).features.filter(
   (f) => (f.properties as { name?: string })?.name !== "Antarctica",
 );
+
+// Map-atlas names differ from our display names in a few cases.
+const ATLAS_ALIAS: Record<string, string> = { "United States of America": "United States" };
+export const countryNameOf = (f: GeoJSON.Feature) => {
+  const n = (f.properties as { name: string }).name;
+  return ATLAS_ALIAS[n] ?? n;
+};
 
 export interface GlobeHandle {
   zoomBy: (factor: number) => void;
@@ -32,6 +40,7 @@ interface Props {
   height: number;
   offsetX: number;
   markers: Marker[];
+  countryCounts: Record<string, number>;
   arcs: Arc[];
   showArcs: boolean;
   selectedId: string | null;
@@ -62,10 +71,14 @@ function clusterMarkers(markers: Marker[], altitude: number): Cluster[] {
 const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]!);
 
 export const GlobeCanvas = forwardRef<GlobeHandle, Props>(function GlobeCanvas(
-  { width, height, offsetX, markers, arcs, showArcs, selectedId, autoRotate, reducedMotion, onSelect, onReady, onContextLost, onInteract },
+  { width, height, offsetX, markers, countryCounts, arcs, showArcs, selectedId, autoRotate, reducedMotion, onSelect, onReady, onContextLost, onInteract },
   ref,
 ) {
   const globeRef = useRef<GlobeMethods | undefined>(undefined);
+  // On tall/narrow stages (phones) pull the camera back so the whole sphere fits.
+  const aspectRef = useRef(height / Math.max(width, 1));
+  aspectRef.current = height / Math.max(width, 1);
+  const fitAlt = useCallback((alt: number) => Math.min(MAX_ALT, alt * Math.max(1, aspectRef.current * 1.4)), []);
   const [altitude, setAltitude] = useState(REGION_VIEW.global.altitude);
   const interacting = useRef(false);
   const resumeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -78,11 +91,31 @@ export const GlobeCanvas = forwardRef<GlobeHandle, Props>(function GlobeCanvas(
     onInteractRef.current = onInteract;
   });
 
+  // Realistic Earth: satellite colour map (globeImageUrl), relief (bumpImageUrl)
+  // and a specular map so oceans catch the light while land stays matte.
   const material = useMemo(() => {
-    const m = new MeshPhongMaterial({ color: new Color("#cfe5fa"), shininess: 18, specular: new Color("#ffffff"), emissive: new Color("#a9d3f5"), emissiveIntensity: 0.42 });
+    const m = new MeshPhongMaterial({ specular: new Color("#4a6f8f"), shininess: 16 });
+    new TextureLoader().load("/textures/earth-water.png", (t) => {
+      m.specularMap = t;
+      m.needsUpdate = true;
+    });
     return m;
   }, []);
-  useEffect(() => () => material.dispose(), [material]);
+  useEffect(
+    () => () => {
+      material.specularMap?.dispose();
+      material.dispose();
+    },
+    [material],
+  );
+  // Soft ambient fill + a "sun" fixed to the camera, so the visible face is
+  // always lit from the upper-left and the limb falls off for a 3D look.
+  const lights = useMemo(() => {
+    const sun = new DirectionalLight(0xffffff, 2.3);
+    sun.position.set(-160, 120, 220);
+    return { ambient: new AmbientLight(0xc4dbff, 1.35), sun };
+  }, []);
+  const [hoverCountry, setHoverCountry] = useState<string | null>(null);
 
   const setControlsAuto = useCallback((on: boolean) => {
     const g = globeRef.current;
@@ -105,7 +138,11 @@ export const GlobeCanvas = forwardRef<GlobeHandle, Props>(function GlobeCanvas(
     c.minDistance = GLOBE_R * (1 + MIN_ALT);
     c.maxDistance = GLOBE_R * (1 + MAX_ALT);
     c.autoRotateSpeed = 0.45;
-    g.pointOfView(REGION_VIEW.global, 0);
+    g.pointOfView({ ...REGION_VIEW.global, altitude: fitAlt(REGION_VIEW.global.altitude) }, 0);
+    g.lights([lights.ambient]);
+    const cam = g.camera();
+    cam.add(lights.sun);
+    g.scene().add(cam);
 
     const onStart = () => {
       interacting.current = true;
@@ -143,9 +180,10 @@ export const GlobeCanvas = forwardRef<GlobeHandle, Props>(function GlobeCanvas(
       c.removeEventListener("end", onEnd);
       c.removeEventListener("change", onChange);
       canvas.removeEventListener("webglcontextlost", lost);
+      cam.remove(lights.sun);
       if (resumeTimer.current) clearTimeout(resumeTimer.current);
     };
-  }, [onContextLost, setControlsAuto]);
+  }, [onContextLost, setControlsAuto, lights, fitAlt]);
 
   useEffect(() => {
     setControlsAuto(autoRotate);
@@ -195,7 +233,7 @@ export const GlobeCanvas = forwardRef<GlobeHandle, Props>(function GlobeCanvas(
       },
       reset: () => {
         const v = REGION_VIEW.global;
-        flyTo(v.lat, v.lng, v.altitude);
+        flyTo(v.lat, v.lng, fitAlt(v.altitude));
       },
       rotateBy: (dLng, dLat) => {
         const g = globeRef.current;
@@ -205,7 +243,7 @@ export const GlobeCanvas = forwardRef<GlobeHandle, Props>(function GlobeCanvas(
       },
       flyTo,
     }),
-    [flyTo, reducedMotion],
+    [flyTo, reducedMotion, fitAlt],
   );
 
   // Altitude buckets drive re-clustering (avoid re-rendering on every frame).
@@ -267,17 +305,27 @@ export const GlobeCanvas = forwardRef<GlobeHandle, Props>(function GlobeCanvas(
       globeOffset={[offsetX, 0]}
       backgroundColor="rgba(0,0,0,0)"
       globeMaterial={material}
+      globeImageUrl="/textures/earth-blue-marble.jpg"
+      bumpImageUrl="/textures/earth-topology.png"
       showAtmosphere
-      atmosphereColor="#8cc8f7"
-      atmosphereAltitude={0.2}
-      showGraticules
+      atmosphereColor="#6fb8ff"
+      atmosphereAltitude={0.24}
       polygonsData={COUNTRIES}
-      polygonCapColor={() => "rgba(255,255,255,0.96)"}
-      polygonSideColor={() => "rgba(180,214,242,0.55)"}
-      polygonStrokeColor={() => "#a6cbe9"}
-      polygonAltitude={0.007}
-      polygonsTransitionDuration={0}
-      polygonLabel={(d: object) => `<div class="swm-country">${escapeHtml(((d as GeoJSON.Feature).properties as { name: string }).name)}</div>`}
+      polygonCapColor={(d: object) => {
+        const name = countryNameOf(d as GeoJSON.Feature);
+        if (name === hoverCountry) return "rgba(255,255,255,0.35)";
+        return fillFor(countryCounts[name] ?? 0);
+      }}
+      polygonSideColor={() => "rgba(10,40,80,0.25)"}
+      polygonStrokeColor={(d: object) => (countryNameOf(d as GeoJSON.Feature) === hoverCountry ? "#ffffff" : "rgba(255,255,255,0.45)")}
+      polygonAltitude={(d: object) => (countryNameOf(d as GeoJSON.Feature) === hoverCountry ? 0.014 : 0.006)}
+      polygonsTransitionDuration={reducedMotion ? 0 : 250}
+      onPolygonHover={(d: object | null) => setHoverCountry(d ? countryNameOf(d as GeoJSON.Feature) : null)}
+      polygonLabel={(d: object) => {
+        const name = countryNameOf(d as GeoJSON.Feature);
+        const n = countryCounts[name] ?? 0;
+        return `<div class="swm-country"><strong>${escapeHtml(name)}</strong><br/>${n} signal${n === 1 ? "" : "s"} in window · demo data</div>`;
+      }}
       htmlElementsData={clusters}
       htmlElement={htmlElement}
       htmlAltitude={0.012}

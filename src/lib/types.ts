@@ -231,7 +231,7 @@ export interface Report {
 }
 
 export interface Filters {
-  timeWindow: "7d" | "30d" | "90d" | "365d" | "all";
+  timeWindow: "24h" | "7d" | "30d" | "90d" | "365d" | "all";
   region: RegionId | "global";
   country: string | "all";
   categories: WearableCategory[];

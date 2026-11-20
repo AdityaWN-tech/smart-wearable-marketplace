@@ -80,7 +80,7 @@ export const REGION_LABELS: Record<RegionId, string> = {
 };
 
 export const REGION_VIEW: Record<RegionId | "global", { lat: number; lng: number; altitude: number }> = {
-  global: { lat: 24, lng: 30, altitude: 1.85 },
+  global: { lat: 22, lng: 30, altitude: 1.55 },
   "north-america": { lat: 40, lng: -98, altitude: 1.4 },
   "latin-america": { lat: -12, lng: -60, altitude: 1.5 },
   europe: { lat: 50, lng: 10, altitude: 1.1 },
@@ -165,9 +165,10 @@ export const DEFAULT_STAGES: PipelineStage[] = [
 ];
 
 export const TIME_WINDOWS = [
-  { id: "7d", label: "Last 7 days", days: 7 },
-  { id: "30d", label: "Last 30 days", days: 30 },
-  { id: "90d", label: "Last 90 days", days: 90 },
-  { id: "365d", label: "Last 12 months", days: 365 },
-  { id: "all", label: "All time", days: 100000 },
+  { id: "24h", label: "Last 24 hours", days: 1, short: "24h" },
+  { id: "7d", label: "Last 7 days", days: 7, short: "7d" },
+  { id: "30d", label: "Last 30 days", days: 30, short: "30d" },
+  { id: "90d", label: "Last 90 days", days: 90, short: "90d" },
+  { id: "365d", label: "Last 12 months", days: 365, short: "1y" },
+  { id: "all", label: "All time", days: 100000, short: "All" },
 ] as const;
