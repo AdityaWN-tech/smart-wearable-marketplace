@@ -1,6 +1,6 @@
 "use client";
 
-import { Expand, Filter, GitCommitHorizontal, List, Minimize2, Minus, Pause, Play, Plus, RotateCcw } from "lucide-react";
+import { Expand, Filter, GitCommitHorizontal, Globe2, List, Minimize2, Minus, Pause, Play, Plus, RotateCcw, Sunrise } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { COUNTRIES_BY_REGION } from "@/lib/data";
@@ -119,7 +119,9 @@ export function GlobeCard() {
   const applyView = useStore((s) => s.applyView);
   const setFiltersOpen = useStore((s) => s.setFiltersOpen);
   const reducedMotion = useReducedMotion();
-  const autoRotate = autoRotatePref ?? !reducedMotion;
+  // Static by default (explicit opt-in via the play button or Settings).
+  const autoRotate = autoRotatePref ?? false;
+  const [horizon, setHorizon] = useState(true);
 
   const [expanded, setExpanded] = useState(false);
   const [ready, setReady] = useState(false);
@@ -163,6 +165,7 @@ export function GlobeCard() {
   useEffect(() => {
     if (prevRegion.current === filters.region || !ready) return;
     prevRegion.current = filters.region;
+    if (filters.region === "global") return globe.current?.reset();
     const v = REGION_VIEW[filters.region];
     globe.current?.flyTo(v.lat, v.lng, v.altitude);
   }, [filters.region, ready]);
@@ -237,10 +240,10 @@ export function GlobeCard() {
           role="application"
           aria-label="Interactive 3D globe. Arrow keys rotate, plus and minus zoom, 0 resets. Use the marker list for keyboard selection."
           onKeyDown={onKey}
-          className="absolute inset-0 cursor-grab touch-none active:cursor-grabbing"
+          className="absolute inset-0 cursor-grab touch-none overflow-hidden active:cursor-grabbing"
           style={{
             background:
-              "radial-gradient(ellipse at 50% 50%, rgba(40,90,160,0.55) 0%, rgba(8,22,48,0.2) 45%, rgba(3,8,20,0) 70%), url(/textures/night-sky.jpg) center/cover, #030814",
+              "radial-gradient(ellipse 70% 60% at 55% 100%, rgba(60,110,190,0.22) 0%, rgba(10,14,22,0) 70%), linear-gradient(#0b0c0f, #07080a)",
           }}
         >
           {!webgl ? (
@@ -264,6 +267,7 @@ export function GlobeCard() {
                 width={size.w}
                 height={size.h}
                 offsetX={size.w > 760 ? Math.min(130, size.w * 0.1) : 0}
+                horizon={horizon}
                 markers={markers}
                 countryCounts={countryCounts}
                 arcs={arcs}
@@ -395,6 +399,9 @@ export function GlobeCard() {
           </IconButton>
           <IconButton label="Reset view" onClick={() => globe.current?.reset()} disabled={!ready}>
             <RotateCcw size={18} />
+          </IconButton>
+          <IconButton label={horizon ? "Show full globe" : "Show horizon view"} aria-pressed={!horizon} onClick={() => setHorizon((v) => !v)} disabled={!ready}>
+            {horizon ? <Globe2 size={18} /> : <Sunrise size={18} />}
           </IconButton>
           <IconButton label={autoRotate ? "Pause auto-rotate" : "Start auto-rotate"} aria-pressed={autoRotate} onClick={() => setAutoRotate(!autoRotate)}>
             {autoRotate ? <Pause size={18} /> : <Play size={18} />}

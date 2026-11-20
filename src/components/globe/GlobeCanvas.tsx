@@ -12,9 +12,12 @@ import { LAYER_BY_ID, REGION_VIEW } from "@/lib/taxonomy";
 import { fillFor } from "./choropleth";
 
 const GLOBE_R = 100;
-const MIN_ALT = 0.32;
+const MIN_ALT = 0.12;
 const MAX_ALT = 3.6;
 const MAX_PAN = 45; // world units — keeps the sphere inside the card
+const FOV_HALF_TAN = Math.tan((50 / 2) * (Math.PI / 180)); // three-globe camera fov = 50°
+const HORIZON_CANVAS = 2.1; // horizon: canvas is 2.1× the stage height; the panel clips the lower part
+const HORIZON_LAT_SHIFT = 18; // look slightly "south" so the target sits mid-dome, not at the bottom edge
 
 const topo = countriesTopo as unknown as Topology<{ countries: GeometryCollection }>;
 const COUNTRIES = (feature(topo, topo.objects.countries) as unknown as GeoJSON.FeatureCollection).features.filter(
@@ -39,6 +42,7 @@ interface Props {
   width: number;
   height: number;
   offsetX: number;
+  horizon: boolean; // dome view: big globe rising from the bottom of the panel
   markers: Marker[];
   countryCounts: Record<string, number>;
   arcs: Arc[];
@@ -56,7 +60,7 @@ type Cluster = { id: string; lat: number; lng: number; items: Marker[] };
 
 function clusterMarkers(markers: Marker[], altitude: number): Cluster[] {
   // Greedy angular clustering; cell size shrinks as the camera zooms in.
-  const cell = altitude < 0.7 ? 0 : Math.min(12, altitude * 3.2);
+  const cell = altitude < 0.2 ? 0 : Math.min(12, altitude * 3.2);
   const out: Cluster[] = [];
   for (const m of markers) {
     const hit = cell
@@ -68,17 +72,62 @@ function clusterMarkers(markers: Marker[], altitude: number): Cluster[] {
   return out;
 }
 
+// Longitude that puts the most markers on the visible side (used for the default/reset view).
+function bestLng(markers: Marker[], lat: number, alt: number, fallback: number) {
+  if (!markers.length) return fallback;
+  const rad = Math.PI / 180;
+  const cap = 1 / (1 + alt) + 0.03;
+  let best = fallback;
+  let bestN = -1;
+  for (let lng = -180; lng < 180; lng += 5) {
+    let n = 0;
+    for (const m of markers) {
+      const c = Math.sin(lat * rad) * Math.sin(m.lat * rad) + Math.cos(lat * rad) * Math.cos(m.lat * rad) * Math.cos((m.lng - lng) * rad);
+      if (c > cap) n++;
+    }
+    // Prefer the fallback region on ties so the view stays familiar.
+    if (n > bestN || (n === bestN && Math.abs(lng - fallback) < Math.abs(best - fallback))) {
+      bestN = n;
+      best = lng;
+    }
+  }
+  return best;
+}
+
+const hashId = (id: string) => {
+  let h = 0;
+  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) | 0;
+  return Math.abs(h);
+};
+
 const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]!);
 
 export const GlobeCanvas = forwardRef<GlobeHandle, Props>(function GlobeCanvas(
-  { width, height, offsetX, markers, countryCounts, arcs, showArcs, selectedId, autoRotate, reducedMotion, onSelect, onReady, onContextLost, onInteract },
+  { width, height, offsetX, horizon, markers, countryCounts, arcs, showArcs, selectedId, autoRotate, reducedMotion, onSelect, onReady, onContextLost, onInteract },
   ref,
 ) {
   const globeRef = useRef<GlobeMethods | undefined>(undefined);
-  // On tall/narrow stages (phones) pull the camera back so the whole sphere fits.
-  const aspectRef = useRef(height / Math.max(width, 1));
-  aspectRef.current = height / Math.max(width, 1);
-  const fitAlt = useCallback((alt: number) => Math.min(MAX_ALT, alt * Math.max(1, aspectRef.current * 1.4)), []);
+  const sizeRef = useRef({ w: width, h: height, horizon });
+  sizeRef.current = { w: width, h: height, horizon };
+  // Full-globe mode: on tall/narrow stages pull the camera back so the sphere fits.
+  // Horizon mode: choose the altitude that gives a sphere radius of ~0.85 × panel height.
+  const fitAlt = useCallback((alt: number) => {
+    const { w, h, horizon: hz } = sizeRef.current;
+    if (!hz) return Math.min(MAX_ALT, alt * Math.max(1, (h / Math.max(w, 1)) * 1.4));
+    const r = Math.min(w * 0.5, h * 0.85);
+    const k = r / ((h * HORIZON_CANVAS) / 2 / FOV_HALF_TAN);
+    return Math.min(MAX_ALT, Math.max(MIN_ALT, Math.sqrt(1 + 1 / (k * k)) - 1));
+  }, []);
+  const markersRef = useRef(markers);
+  markersRef.current = markers;
+  // Default "global" view: frame the longitude that shows the most markers.
+  const globalView = useCallback(() => {
+    const v = REGION_VIEW.global;
+    const altitude = fitAlt(v.altitude);
+    const lat = sizeRef.current.horizon ? Math.max(-60, v.lat - HORIZON_LAT_SHIFT) : v.lat;
+    return { lat, lng: bestLng(markersRef.current, lat, altitude, v.lng), altitude };
+  }, [fitAlt]);
+  const frame = useCallback((lat: number) => (sizeRef.current.horizon ? Math.max(-60, lat - HORIZON_LAT_SHIFT) : lat), []);
   const [altitude, setAltitude] = useState(REGION_VIEW.global.altitude);
   const interacting = useRef(false);
   const resumeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -111,9 +160,9 @@ export const GlobeCanvas = forwardRef<GlobeHandle, Props>(function GlobeCanvas(
   // Soft ambient fill + a "sun" fixed to the camera, so the visible face is
   // always lit from the upper-left and the limb falls off for a 3D look.
   const lights = useMemo(() => {
-    const sun = new DirectionalLight(0xffffff, 2.3);
-    sun.position.set(-160, 120, 220);
-    return { ambient: new AmbientLight(0xc4dbff, 1.35), sun };
+    const sun = new DirectionalLight(0xfff6ea, 2.6);
+    sun.position.set(-200, 160, 160);
+    return { ambient: new AmbientLight(0x9fb8e0, 0.55), sun };
   }, []);
   const [hoverCountry, setHoverCountry] = useState<string | null>(null);
 
@@ -138,7 +187,7 @@ export const GlobeCanvas = forwardRef<GlobeHandle, Props>(function GlobeCanvas(
     c.minDistance = GLOBE_R * (1 + MIN_ALT);
     c.maxDistance = GLOBE_R * (1 + MAX_ALT);
     c.autoRotateSpeed = 0.45;
-    g.pointOfView({ ...REGION_VIEW.global, altitude: fitAlt(REGION_VIEW.global.altitude) }, 0);
+    g.pointOfView(globalView(), 0);
     g.lights([lights.ambient]);
     const cam = g.camera();
     cam.add(lights.sun);
@@ -183,7 +232,7 @@ export const GlobeCanvas = forwardRef<GlobeHandle, Props>(function GlobeCanvas(
       cam.remove(lights.sun);
       if (resumeTimer.current) clearTimeout(resumeTimer.current);
     };
-  }, [onContextLost, setControlsAuto, lights, fitAlt]);
+  }, [onContextLost, setControlsAuto, lights, globalView]);
 
   useEffect(() => {
     setControlsAuto(autoRotate);
@@ -215,12 +264,28 @@ export const GlobeCanvas = forwardRef<GlobeHandle, Props>(function GlobeCanvas(
     c.target.set(0, 0, 0);
     interacting.current = true;
     c.autoRotate = false;
-    g.pointOfView({ lat, lng, altitude: Math.min(MAX_ALT, Math.max(MIN_ALT, alt ?? g.pointOfView().altitude)) }, reducedMotion ? 0 : 900);
+    let target = alt ?? g.pointOfView().altitude;
+    // Horizon view never zooms out past the dome framing (keeps the "rising Earth" look).
+    if (sizeRef.current.horizon) target = Math.min(target, fitAlt(target));
+    g.pointOfView({ lat: frame(lat), lng, altitude: Math.min(MAX_ALT, Math.max(MIN_ALT, target)) }, reducedMotion ? 0 : 900);
     if (resumeTimer.current) clearTimeout(resumeTimer.current);
     resumeTimer.current = setTimeout(() => {
       interacting.current = false;
     }, 1200);
-  }, [reducedMotion]);
+  }, [reducedMotion, fitAlt, frame]);
+
+  // Re-frame when switching horizon/full-globe or when the stage height changes.
+  const firstFrame = useRef(true);
+  useEffect(() => {
+    if (firstFrame.current) {
+      firstFrame.current = false;
+      return;
+    }
+    const g = globeRef.current;
+    if (!g) return;
+    g.controls().target.set(0, 0, 0);
+    g.pointOfView(globalView(), reducedMotion ? 0 : 700);
+  }, [horizon, height, globalView, reducedMotion]);
 
   useImperativeHandle(
     ref,
@@ -232,8 +297,10 @@ export const GlobeCanvas = forwardRef<GlobeHandle, Props>(function GlobeCanvas(
         g.pointOfView({ ...pov, altitude: Math.min(MAX_ALT, Math.max(MIN_ALT, pov.altitude * factor)) }, reducedMotion ? 0 : 350);
       },
       reset: () => {
-        const v = REGION_VIEW.global;
-        flyTo(v.lat, v.lng, fitAlt(v.altitude));
+        const g = globeRef.current;
+        if (!g) return;
+        g.controls().target.set(0, 0, 0);
+        g.pointOfView(globalView(), reducedMotion ? 0 : 900);
       },
       rotateBy: (dLng, dLat) => {
         const g = globeRef.current;
@@ -243,7 +310,7 @@ export const GlobeCanvas = forwardRef<GlobeHandle, Props>(function GlobeCanvas(
       },
       flyTo,
     }),
-    [flyTo, reducedMotion, fitAlt],
+    [flyTo, reducedMotion, globalView],
   );
 
   // Altitude buckets drive re-clustering (avoid re-rendering on every frame).
@@ -253,6 +320,7 @@ export const GlobeCanvas = forwardRef<GlobeHandle, Props>(function GlobeCanvas(
   }, []);
 
   const clusters = useMemo(() => clusterMarkers(markers, altitude), [markers, altitude]);
+
 
   const htmlElement = useCallback(
     (d: object) => {
@@ -265,13 +333,17 @@ export const GlobeCanvas = forwardRef<GlobeHandle, Props>(function GlobeCanvas(
       const selected = c.items.some((i) => i.id === selectedId);
       const layer = LAYER_BY_ID[m.layer];
       el.setAttribute("aria-label", single ? `${m.name} — ${layer.label}` : `${c.items.length} locations — zoom in`);
-      el.className = `swm-marker${selected ? " is-selected" : ""}${single ? "" : " is-cluster"}`;
+      el.className = `swm-marker swm-pin${selected ? " is-selected" : ""}${single ? "" : " is-cluster"}`;
       el.style.setProperty("--mc", single ? layer.color : "#145A9C");
-      el.innerHTML = single
-        ? `<span class="swm-dot">${escapeHtml(layer.glyph)}</span><span class="swm-tip"><strong>${escapeHtml(m.name)}</strong><br/>${escapeHtml(m.subtitle)}</span>`
-        : `<span class="swm-dot">${c.items.length}</span><span class="swm-tip"><strong>${c.items.length} locations</strong><br/>${escapeHtml(
-            [...new Set(c.items.map((i) => LAYER_BY_ID[i.layer].label))].slice(0, 3).join(", "),
-          )}<br/><em>Click to zoom in</em></span>`;
+      el.dataset.lat = String(c.lat);
+      el.dataset.lng = String(c.lng);
+      // Callout pin: bubble on a thin stalk, anchored by a dot on the exact location.
+      // Stalk length varies per marker so neighbouring callouts fan out instead of stacking.
+      el.style.setProperty("--stalk", `${18 + (hashId(c.id) % 5) * 9}px`);
+      const tip = single
+        ? `<strong>${escapeHtml(m.name)}</strong><br/>${escapeHtml(m.subtitle)}`
+        : `<strong>${c.items.length} locations</strong><br/>${escapeHtml([...new Set(c.items.map((i) => LAYER_BY_ID[i.layer].label))].slice(0, 3).join(", "))}<br/><em>Click to zoom in</em>`;
+      el.innerHTML = `<span class="swm-pin-body"><span class="swm-tip">${tip}</span><span class="swm-dot">${single ? escapeHtml(layer.glyph) : c.items.length}</span><span class="swm-stalk"></span></span><span class="swm-anchor"></span>`;
       el.style.pointerEvents = "auto";
       el.addEventListener("pointerdown", (e) => e.stopPropagation());
       el.addEventListener("click", (e) => {
@@ -288,6 +360,33 @@ export const GlobeCanvas = forwardRef<GlobeHandle, Props>(function GlobeCanvas(
     [selectedId, flyTo],
   );
 
+  // Hide markers on the far side of the sphere. Computed here (angular distance from
+  // the camera's sub-point vs. the visible cap, cos θ > 1 / (1 + altitude)) because
+  // the library's own occlusion check does not hide anything in this setup.
+  const hideFarSide = useCallback((el: HTMLElement) => {
+    const pov = globeRef.current?.pointOfView();
+    if (!pov) return;
+    const rad = Math.PI / 180;
+    const lat = Number(el.dataset.lat) * rad;
+    const lng = Number(el.dataset.lng) * rad;
+    const cosTheta = Math.sin(pov.lat * rad) * Math.sin(lat) + Math.cos(pov.lat * rad) * Math.cos(lat) * Math.cos(lng - pov.lng * rad);
+    const show = cosTheta > 1 / (1 + pov.altitude) + 0.03;
+    if ((el.style.display !== "none") !== show) el.style.display = show ? "" : "none";
+  }, []);
+
+  // The library only runs the modifier when a marker is created, so re-cull every
+  // frame (cheap: a few dozen elements) to follow drags, zooms and fly-to tweens.
+  useEffect(() => {
+    let id = 0;
+    const tick = () => {
+      const root = globeRef.current?.renderer().domElement.parentElement?.parentElement;
+      root?.querySelectorAll<HTMLElement>(".swm-marker").forEach(hideFarSide);
+      id = requestAnimationFrame(tick);
+    };
+    id = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(id);
+  }, [hideFarSide]);
+
   const selectedMarker = markers.find((m) => m.id === selectedId);
   const rings = useMemo(() => {
     const r: { lat: number; lng: number; color: string; max: number }[] = markers
@@ -301,15 +400,17 @@ export const GlobeCanvas = forwardRef<GlobeHandle, Props>(function GlobeCanvas(
     <Globe
       ref={globeRef}
       width={width}
-      height={height}
+      // Horizon: a taller canvas puts the globe's centre below the panel (clipped by the card),
+      // instead of globeOffset-y, which the HTML marker layer does not follow.
+      height={horizon ? Math.round(height * HORIZON_CANVAS) : height}
       globeOffset={[offsetX, 0]}
       backgroundColor="rgba(0,0,0,0)"
       globeMaterial={material}
       globeImageUrl="/textures/earth-blue-marble.jpg"
       bumpImageUrl="/textures/earth-topology.png"
       showAtmosphere
-      atmosphereColor="#6fb8ff"
-      atmosphereAltitude={0.24}
+      atmosphereColor="#7fb2ff"
+      atmosphereAltitude={0.13}
       polygonsData={COUNTRIES}
       polygonCapColor={(d: object) => {
         const name = countryNameOf(d as GeoJSON.Feature);
@@ -328,11 +429,9 @@ export const GlobeCanvas = forwardRef<GlobeHandle, Props>(function GlobeCanvas(
       }}
       htmlElementsData={clusters}
       htmlElement={htmlElement}
-      htmlAltitude={0.012}
+      htmlAltitude={0.004}
       htmlTransitionDuration={0}
-      htmlElementVisibilityModifier={(el, visible) => {
-        el.style.display = visible ? "" : "none";
-      }}
+      htmlElementVisibilityModifier={hideFarSide}
       ringsData={rings}
       ringColor={(d: object) => (t: number) => {
         const c = (d as { color: string }).color;

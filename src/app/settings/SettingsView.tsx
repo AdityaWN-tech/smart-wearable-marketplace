@@ -23,12 +23,11 @@ export function SettingsView() {
           <fieldset>
             <legend className="mb-1 text-sm font-medium">Auto-rotate</legend>
             {[
-              [null, "Follow system reduced-motion setting (default)"],
-              [true, "Always on"],
-              [false, "Always off"],
+              [null, "Off — globe stays still (default)"],
+              [true, "On — rotate slowly when idle"],
             ].map(([v, label]) => (
               <label key={String(v)} className="flex items-center gap-2 py-1 text-[15px]">
-                <input type="radio" name="autorotate" className="accent-[var(--color-primary)]" checked={autoRotate === v} onChange={() => setAutoRotate(v as boolean | null)} />
+                <input type="radio" name="autorotate" className="accent-[var(--color-primary)]" checked={(autoRotate === false ? null : autoRotate) === v} onChange={() => setAutoRotate(v as boolean | null)} />
                 {label as string}
               </label>
             ))}
