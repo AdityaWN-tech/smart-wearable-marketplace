@@ -18,15 +18,6 @@ export function SidebarPanels() {
   );
 }
 
-/** Desktop overview column (xl+). */
-export function Sidebar() {
-  return (
-    <aside className="hidden xl:block" aria-label="Saved views and filters">
-      <SidebarPanels />
-    </aside>
-  );
-}
-
 /** Slide-in drawer, available on every page (opened from nav or filter bar). */
 export function FiltersDrawer() {
   const open = useStore((s) => s.filtersOpen);

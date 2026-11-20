@@ -57,7 +57,7 @@ interface PersistedState {
   lastVisit: string;
   readNotifications: string[];
   hiddenTiles: string[];
-  collapsedTiles: string[];
+  openPanels: string[]; // overview panels shown in the grid; the rest sit in the Minimised dock
   autoRotate: boolean | null; // null = follow prefers-reduced-motion
 }
 
@@ -103,7 +103,8 @@ interface Actions {
   markVisited: () => void;
   markNotificationsRead: (ids: string[]) => void;
   toggleTileHidden: (id: string) => void;
-  toggleTileCollapsed: (id: string) => void;
+  togglePanel: (id: string) => void;
+  setOpenPanels: (ids: string[]) => void;
   setAutoRotate: (v: boolean | null) => void;
   resetDemo: () => void;
 }
@@ -128,7 +129,7 @@ const initialPersisted: PersistedState = {
   lastVisit: new Date(Date.parse(DATASET_AS_OF) - 48 * 3600_000).toISOString(),
   readNotifications: [],
   hiddenTiles: [],
-  collapsedTiles: [],
+  openPanels: ["signals", "since-last-visit", "pipeline"],
   autoRotate: null,
 };
 
@@ -217,7 +218,8 @@ export const useStore = create<PersistedState & UiState & Actions>()(
       markVisited: () => set({ lastVisit: DATASET_AS_OF }),
       markNotificationsRead: (ids) => set((s) => ({ readNotifications: [...new Set([...s.readNotifications, ...ids])] })),
       toggleTileHidden: (id) => set((s) => ({ hiddenTiles: s.hiddenTiles.includes(id) ? s.hiddenTiles.filter((x) => x !== id) : [...s.hiddenTiles, id] })),
-      toggleTileCollapsed: (id) => set((s) => ({ collapsedTiles: s.collapsedTiles.includes(id) ? s.collapsedTiles.filter((x) => x !== id) : [...s.collapsedTiles, id] })),
+      togglePanel: (id) => set((s) => ({ openPanels: s.openPanels.includes(id) ? s.openPanels.filter((x) => x !== id) : [...s.openPanels, id] })),
+      setOpenPanels: (openPanels) => set({ openPanels }),
       setAutoRotate: (autoRotate) => set({ autoRotate }),
       resetDemo: () => set({ ...initialPersisted, toast: "Demo workspace reset" }),
     }),

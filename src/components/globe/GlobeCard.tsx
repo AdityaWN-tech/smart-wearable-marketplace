@@ -1,16 +1,15 @@
 "use client";
 
-import { Expand, GitCommitHorizontal, List, Minimize2, Minus, Pause, Play, Plus, RotateCcw } from "lucide-react";
+import { Expand, Filter, GitCommitHorizontal, List, Minimize2, Minus, Pause, Play, Plus, RotateCcw } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { COUNTRIES_BY_REGION } from "@/lib/data";
-import { type Marker, useFiltered } from "@/lib/selectors";
-import { useStore } from "@/lib/store";
+import { activeFilterCount, type Marker, useFiltered } from "@/lib/selectors";
+import { BUILT_IN_VIEWS, useStore } from "@/lib/store";
 import { LAYERS, REGION_LABELS, REGION_VIEW, TIME_WINDOWS } from "@/lib/taxonomy";
 import type { Filters, RegionId } from "@/lib/types";
 import { DemoBadge, IconButton, cx } from "../ui";
 import type { GlobeHandle } from "./GlobeCanvas";
-import { MarketSummary } from "./MarketSummary";
 import { CHORO_BUCKETS, countSignalsByCountry } from "./choropleth";
 
 const GlobeCanvas = dynamic(() => import("./GlobeCanvas").then((m) => m.GlobeCanvas), {
@@ -80,7 +79,7 @@ export function TimeSelect({ value, onChange, id }: { value: Filters["timeWindow
 
 export function TimePills({ value, onChange }: { value: Filters["timeWindow"]; onChange: (v: Filters["timeWindow"]) => void }) {
   return (
-    <div role="radiogroup" aria-label="Time window" className="flex h-10 items-center rounded-xl border border-line bg-white p-0.5">
+    <div role="radiogroup" aria-label="Time window" className="flex h-9 items-center rounded-xl border border-line bg-white p-0.5">
       {TIME_WINDOWS.map((t) => (
         <button
           key={t.id}
@@ -90,7 +89,7 @@ export function TimePills({ value, onChange }: { value: Filters["timeWindow"]; o
           title={t.label}
           onClick={() => onChange(t.id)}
           className={cx(
-            "h-full rounded-[10px] px-2.5 text-sm font-medium tabular-nums transition-colors",
+            "h-full flex-1 rounded-[10px] px-2 text-[13px] font-medium tabular-nums transition-colors",
             value === t.id ? "bg-primary text-white shadow-sm" : "text-muted hover:bg-softer hover:text-ink",
           )}
         >
@@ -115,6 +114,10 @@ export function GlobeCard() {
   const focus = useStore((s) => s.focus);
   const autoRotatePref = useStore((s) => s.autoRotate);
   const setAutoRotate = useStore((s) => s.setAutoRotate);
+  const customViews = useStore((s) => s.customViews);
+  const activeViewId = useStore((s) => s.activeViewId);
+  const applyView = useStore((s) => s.applyView);
+  const setFiltersOpen = useStore((s) => s.setFiltersOpen);
   const reducedMotion = useReducedMotion();
   const autoRotate = autoRotatePref ?? !reducedMotion;
 
@@ -209,32 +212,21 @@ export function GlobeCard() {
       aria-labelledby="globe-title"
       className={cx(
         "card relative flex flex-col overflow-hidden",
-        expanded ? "fixed inset-2 z-[55] sm:inset-4" : "h-[720px] sm:h-[720px] xl:h-[780px]",
+        expanded ? "fixed inset-2 z-[55] sm:inset-4" : "h-[600px] sm:h-[620px] xl:h-[min(680px,calc(100vh-150px))] xl:min-h-[520px]",
       )}
     >
       {/* Header */}
-      <div className="relative z-10 flex flex-wrap items-start gap-3 px-4 pt-4 sm:px-5">
-        <div className="min-w-0 flex-1">
-          <h2 id="globe-title" className="text-xl font-bold text-ink sm:text-2xl">
-            Global Smart Wearable Ecosystem
-          </h2>
-          <p className="text-[15px] text-muted">Brands, manufacturers, suppliers, buyers, R&D and demand signals</p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <TimePills value={filters.timeWindow} onChange={(timeWindow) => setFilters({ timeWindow })} />
-          <RegionSelect value={filters.region} onChange={(region) => setFilters({ region, country: "all" })} />
-          {countries.length > 0 && (
-            <select aria-label="Country" value={filters.country} onChange={(e) => setFilters({ country: e.target.value })} className="h-10 rounded-xl border border-line bg-white px-3 text-[15px]">
-              <option value="all">All countries</option>
-              {countries.map((c) => (
-                <option key={c}>{c}</option>
-              ))}
-            </select>
-          )}
-          <IconButton label={expanded ? "Exit expanded globe" : "Expand globe"} onClick={() => setExpanded((v) => !v)} className="h-10 w-10">
-            {expanded ? <Minimize2 size={18} /> : <Expand size={18} />}
-          </IconButton>
-        </div>
+      <div className="relative z-10 flex items-center gap-2 border-b border-line px-4 py-2.5">
+        <h2 id="globe-title" className="text-[15px] font-semibold text-ink">
+          Global situation
+        </h2>
+        <span className="rounded-full border border-amber-300 bg-amber-50 px-2 py-px text-[11px] font-medium text-amber-800">
+          {signals.length} signals · {TIME_WINDOWS.find((t) => t.id === filters.timeWindow)?.short}
+        </span>
+        <p className="hidden truncate text-sm text-muted md:block">Brands, manufacturers, suppliers, buyers, R&amp;D and demand signals</p>
+        <IconButton label={expanded ? "Exit expanded globe" : "Expand globe"} onClick={() => setExpanded((v) => !v)} className="ml-auto h-8 w-8 border-0 shadow-none">
+          {expanded ? <Minimize2 size={16} /> : <Expand size={16} />}
+        </IconButton>
       </div>
 
       {/* Globe area */}
@@ -271,7 +263,7 @@ export function GlobeCard() {
                 ref={globe}
                 width={size.w}
                 height={size.h}
-                offsetX={layersOpen && size.w > 760 ? Math.min(150, size.w * 0.13) : 0}
+                offsetX={size.w > 760 ? Math.min(130, size.w * 0.1) : 0}
                 markers={markers}
                 countryCounts={countryCounts}
                 arcs={arcs}
@@ -293,42 +285,88 @@ export function GlobeCard() {
           )}
         </div>
 
-        {/* Layers panel */}
-        <div className="absolute left-3 top-3 z-10 w-[min(270px,calc(100%-90px))] sm:left-5">
-          <div className="rounded-2xl border border-line bg-white/92 shadow-[var(--shadow-card)] backdrop-blur">
-            <button type="button" className="flex w-full items-center justify-between px-3 py-2 text-left text-sm font-semibold text-ink" aria-expanded={layersOpen} onClick={() => setLayersOpen(!layersOpen)}>
-              Map layers & legend
-              <span className="text-muted">{layersOpen ? "−" : "+"}</span>
+        {/* Left control column: view, filters, geography, time, layers */}
+        <div className="scrollbar-thin absolute bottom-3 left-3 top-3 z-10 flex w-[min(250px,calc(100%-80px))] flex-col gap-1.5 overflow-y-auto sm:left-4">
+          <div className="flex gap-1.5">
+            <select
+              aria-label="Saved view"
+              value={activeViewId ?? ""}
+              onChange={(e) => e.target.value && applyView(e.target.value)}
+              className="h-9 min-w-0 flex-1 rounded-xl border border-line bg-white/95 px-2 text-[13px] shadow-sm"
+            >
+              {!activeViewId && <option value="">View: Custom</option>}
+              {[...BUILT_IN_VIEWS, ...customViews].map((v) => (
+                <option key={v.id} value={v.id}>
+                  View: {v.name.replace(" (Default)", "")}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              onClick={() => setFiltersOpen(true)}
+              className="relative inline-flex h-9 items-center gap-1 rounded-xl border border-line bg-white/95 px-2.5 text-[13px] font-medium text-primary-deep shadow-sm hover:bg-soft"
+              aria-label={`Filters${activeFilterCount(filters) ? `, ${activeFilterCount(filters)} active` : ""}`}
+            >
+              <Filter size={14} />
+              {activeFilterCount(filters) > 0 && <span className="rounded-full bg-primary px-1.5 text-[11px] text-white">{activeFilterCount(filters)}</span>}
+            </button>
+          </div>
+          <select
+            aria-label="Region"
+            value={filters.region}
+            onChange={(e) => setFilters({ region: e.target.value as Filters["region"], country: "all" })}
+            className="h-9 rounded-xl border border-line bg-white/95 px-2 text-[13px] shadow-sm"
+          >
+            <option value="global">Global</option>
+            {(Object.keys(REGION_LABELS) as RegionId[]).map((r) => (
+              <option key={r} value={r}>
+                {REGION_LABELS[r]}
+              </option>
+            ))}
+          </select>
+          {countries.length > 0 && (
+            <select aria-label="Country" value={filters.country} onChange={(e) => setFilters({ country: e.target.value })} className="h-9 rounded-xl border border-line bg-white/95 px-2 text-[13px] shadow-sm">
+              <option value="all">All countries</option>
+              {countries.map((c) => (
+                <option key={c}>{c}</option>
+              ))}
+            </select>
+          )}
+          <TimePills value={filters.timeWindow} onChange={(timeWindow) => setFilters({ timeWindow })} />
+          <div className="rounded-xl border border-line bg-white/95 shadow-sm backdrop-blur">
+            <button type="button" className="flex w-full items-center justify-between px-3 py-1.5 text-left text-[11px] font-semibold uppercase tracking-wider text-muted" aria-expanded={layersOpen} onClick={() => setLayersOpen(!layersOpen)}>
+              Layers
+              <span>{layersOpen ? "−" : "+"}</span>
             </button>
             {layersOpen && (
-              <ul className="scrollbar-thin max-h-[min(340px,calc(100%-60px))] space-y-0 overflow-y-auto px-2 pb-2">
+              <ul className="space-y-0 px-1.5 pb-1.5">
                 {LAYERS.map((l) => {
                   const on = layers.includes(l.id);
                   return (
                     <li key={l.id}>
-                      <label className="flex cursor-pointer items-center gap-2 rounded-lg px-1.5 py-[3px] text-[14px] hover:bg-softer">
-                        <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-bold text-white" style={{ background: l.color }} aria-hidden>
+                      <label className="flex cursor-pointer items-center gap-2 rounded-lg px-1.5 py-[2px] text-[13px] hover:bg-softer">
+                        <input type="checkbox" checked={on} onChange={() => toggleLayer(l.id)} className="h-3.5 w-3.5 accent-[var(--color-primary)]" aria-label={`Show ${l.label}`} />
+                        <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[9px] font-bold text-white" style={{ background: l.color }} aria-hidden>
                           {l.glyph}
                         </span>
                         <span className={cx("flex-1 leading-tight", !on && "text-muted")}>{l.label}</span>
-                        <span className="text-xs tabular-nums text-muted">{layerCounts[l.id]}</span>
-                        <input type="checkbox" checked={on} onChange={() => toggleLayer(l.id)} className="h-4 w-4 accent-[var(--color-primary)]" aria-label={`Show ${l.label}`} />
+                        <span className="text-[11px] tabular-nums text-muted">{layerCounts[l.id]}</span>
                       </label>
                     </li>
                   );
                 })}
                 <li>
-                  <label className="flex cursor-pointer items-center gap-2 rounded-lg px-1.5 py-1 text-[14px] hover:bg-softer">
-                    <GitCommitHorizontal size={18} className="text-cyan" aria-hidden />
-                    <span className={cx("flex-1", !showArcs && "text-muted")}>Supply links (arcs)</span>
-                    <span className="text-xs text-muted">{arcs.length}</span>
-                    <input type="checkbox" checked={showArcs} onChange={(e) => setShowArcs(e.target.checked)} className="h-4 w-4 accent-[var(--color-primary)]" aria-label="Show supply-chain arcs" />
+                  <label className="flex cursor-pointer items-center gap-2 rounded-lg px-1.5 py-[2px] text-[13px] hover:bg-softer">
+                    <input type="checkbox" checked={showArcs} onChange={(e) => setShowArcs(e.target.checked)} className="h-3.5 w-3.5 accent-[var(--color-primary)]" aria-label="Show supply-chain arcs" />
+                    <GitCommitHorizontal size={16} className="text-cyan" aria-hidden />
+                    <span className={cx("flex-1", !showArcs && "text-muted")}>Supply links</span>
+                    <span className="text-[11px] tabular-nums text-muted">{arcs.length}</span>
                   </label>
                 </li>
               </ul>
             )}
           </div>
-          <p className="mt-2 rounded-lg bg-white/80 px-2 py-1 text-xs text-muted">
+          <p className="rounded-lg bg-white/85 px-2 py-1 text-[11px] text-muted">
             {markers.length} markers · {companies.length} companies · {signals.length} signals <DemoBadge className="ml-1 !px-1.5 !py-0 !text-[10px]" />
           </p>
         </div>
@@ -373,7 +411,6 @@ export function GlobeCard() {
           </div>
         )}
       </div>
-      <MarketSummary />
     </section>
   );
 }

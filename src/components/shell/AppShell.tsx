@@ -48,15 +48,11 @@ export function AppShell({ children }: { children: ReactNode }) {
       </a>
       <Header />
       <NavTabs />
-      <main id="main" className="mx-auto w-full max-w-[1760px] flex-1 px-3 pb-10 pt-4 sm:px-5">
+      <StatusStrip />
+      <main id="main" className="mx-auto w-full max-w-[1760px] flex-1 px-3 pb-6 pt-3 sm:px-5">
         {children}
       </main>
-      <footer className="no-print border-t border-line bg-white/60 px-5 py-4 text-center text-sm text-muted">
-        All companies, products, signals and figures in this workspace are <strong>fictional demo data</strong> (snapshot {new Date(DATASET_AS_OF).toUTCString().slice(5, 16)}). No live market facts are shown.{" "}
-        <Link className="text-primary-deep underline" href="/market-intelligence?tab=sources">
-          Source register
-        </Link>
-      </footer>
+      <StatusFooter />
       <EntityDrawer />
       <FiltersDrawer />
       <Toast />
@@ -65,20 +61,34 @@ export function AppShell({ children }: { children: ReactNode }) {
 }
 
 function Header() {
+  const setFiltersOpen = useStore((s) => s.setFiltersOpen);
   return (
-    <header className="no-print sticky top-0 z-40 border-b border-line bg-white/90 backdrop-blur">
-      <div className="mx-auto flex max-w-[1760px] items-center gap-3 px-3 py-3 sm:px-5">
-        <Link href="/" className="flex min-w-0 items-center gap-3" aria-label="Smart Wearable Technology Marketplace — home">
-          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-primary to-primary-deep text-white shadow-md">
-            <Watch size={24} aria-hidden />
+    <header className="no-print sticky top-0 z-40 border-b border-line bg-white/95 backdrop-blur">
+      <div className="mx-auto flex max-w-[1760px] items-center gap-3 px-3 py-2 sm:px-5">
+        <Link href="/" className="flex min-w-0 shrink-0 items-center gap-2" aria-label="Smart Wearable Technology Marketplace — home">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-primary to-primary-deep text-white shadow-sm">
+            <Watch size={18} aria-hidden />
           </span>
-          <span className="min-w-0">
-            <span className="block truncate text-lg font-bold leading-tight text-ink md:text-xl">Smart Wearable Technology Marketplace</span>
-            <span className="hidden truncate text-sm text-muted sm:block">Market Intelligence • Companies • Products • Opportunities</span>
+          <span className="truncate text-[15px] font-bold tracking-tight text-ink">
+            <span className="hidden sm:inline">Smart Wearable </span>Marketplace
           </span>
         </Link>
-        <div className="ml-auto flex items-center gap-2">
+        <nav aria-label="Primary" className="hidden min-w-0 min-[1800px]:block">
+          <NavLinks className="flex" compact />
+        </nav>
+        <span className="hidden shrink-0 items-center gap-1.5 text-xs font-semibold text-emerald-700 min-[1700px]:inline-flex" title="Wearable stock quotes refresh about every minute">
+          <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500" aria-hidden /> LIVE
+        </span>
+        <div className="ml-auto flex items-center gap-1.5">
           <GlobalSearch />
+          <button
+            type="button"
+            onClick={() => setFiltersOpen(true)}
+            aria-label="Open saved views and filters"
+            className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-line bg-white px-2.5 text-sm font-medium text-primary-deep hover:bg-soft"
+          >
+            <Filter size={16} /> <span className="hidden lg:inline">Filters</span>
+          </button>
           <Notifications />
           <HelpButton />
           <ProfileMenu />
@@ -88,47 +98,122 @@ function Header() {
   );
 }
 
-function NavTabs() {
+function NavLinks({ className, compact }: { className?: string; compact?: boolean }) {
   const pathname = usePathname();
   const opps = useStore((s) => s.opportunities.length);
-  const setFiltersOpen = useStore((s) => s.setFiltersOpen);
   return (
-    <nav aria-label="Primary" className="no-print border-b border-line bg-softer/80">
-      <div className="mx-auto flex max-w-[1760px] items-center gap-1 px-3 sm:px-5">
-        <button
-          type="button"
-          onClick={() => setFiltersOpen(true)}
-          className={cx("mr-1 inline-flex items-center gap-1.5 rounded-xl px-2.5 py-2 text-sm font-medium text-primary-deep hover:bg-soft", pathname === "/" && "xl:hidden")}
-          aria-label="Open saved views and filters"
-        >
-          <Filter size={18} /> <span className="hidden sm:inline">Filters</span>
-        </button>
-        <ul className="scrollbar-thin flex min-w-0 flex-1 gap-1 relative overflow-x-auto py-2">
-          {NAV.map((n) => {
-            const active = n.href === "/" ? pathname === "/" : pathname.startsWith(n.href);
-            const Icon = n.icon;
-            return (
-              <li key={n.href} className="shrink-0">
-                <Link
-                  href={n.href}
-                  aria-current={active ? "page" : undefined}
-                  className={cx(
-                    "inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-[15px] transition-colors",
-                    active ? "bg-soft font-semibold text-primary-deep shadow-[inset_0_0_0_1px_var(--color-line-strong)]" : "text-ink/80 hover:bg-white hover:text-ink",
-                  )}
-                >
-                  <Icon size={18} aria-hidden />
-                  {n.label}
-                  {n.href === "/pipeline" && (
-                    <span className="rounded-full bg-primary px-2 py-0.5 text-xs font-semibold text-white" aria-label={`${opps} opportunities`}>
-                      {opps}
-                    </span>
-                  )}
-                </Link>
-              </li>
-            );
-          })}
-        </ul>
+    <ul className={cx("scrollbar-thin relative min-w-0 gap-0.5 overflow-x-auto", compact ? "rounded-xl border border-line bg-softer p-0.5" : "flex py-1.5", className)}>
+      {NAV.map((n) => {
+        const active = n.href === "/" ? pathname === "/" : pathname.startsWith(n.href);
+        const Icon = n.icon;
+        return (
+          <li key={n.href} className="shrink-0">
+            <Link
+              href={n.href}
+              aria-current={active ? "page" : undefined}
+              className={cx(
+                cx("inline-flex items-center gap-1.5 rounded-[10px] py-1.5 text-sm transition-colors", compact ? "px-2.5" : "px-3"),
+                active ? "bg-white font-semibold text-primary-deep shadow-sm" : "text-ink/75 hover:bg-white/70 hover:text-ink",
+              )}
+            >
+              {!compact && <Icon size={16} aria-hidden />}
+              {n.label === "Market Intelligence" && compact ? "Intelligence" : n.label}
+              {n.href === "/pipeline" && (
+                <span className="rounded-full bg-primary px-1.5 text-[11px] font-semibold text-white" aria-label={`${opps} opportunities`}>
+                  {opps}
+                </span>
+              )}
+            </Link>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+function UtcClock() {
+  const [now, setNow] = useState<Date | null>(null);
+  useEffect(() => {
+    const tick = () => setNow(new Date());
+    tick();
+    const t = setInterval(tick, 1000);
+    return () => clearInterval(t);
+  }, []);
+  if (!now) return null;
+  return (
+    <time dateTime={now.toISOString()} title={now.toUTCString()} className="whitespace-nowrap font-mono tabular-nums text-ink/80">
+      {now.toUTCString().slice(0, 25)} UTC
+    </time>
+  );
+}
+
+// Thin context strip under the header (computed from the dataset).
+function StatusStrip() {
+  const stats = useMemo(() => {
+    const asOf = Date.parse(DATASET_AS_OF);
+    const week = SIGNALS.filter((s) => asOf - Date.parse(s.publishedAt) <= 7 * 86400_000);
+    const byCo: Record<string, number> = {};
+    for (const s of week) byCo[s.companyId] = (byCo[s.companyId] ?? 0) + 1;
+    const top = Object.entries(byCo).sort((a, b) => b[1] - a[1])[0];
+    const unverified = week.filter((s) => s.verification === "unverified").length;
+    return { count: week.length, top, unverified };
+  }, []);
+  return (
+    <div className="no-print border-b border-line bg-white/70">
+      <p className="scrollbar-thin mx-auto flex max-w-[1760px] items-center gap-4 overflow-x-auto whitespace-nowrap px-3 py-1 text-xs text-muted sm:px-5">
+        <span>last 7 days</span>
+        <span>
+          <strong className="text-ink">{stats.count}</strong> signals
+        </span>
+        <span>
+          <strong className="text-ink">{stats.unverified}</strong> unverified
+        </span>
+        {stats.top && (
+          <span>
+            most active: <strong className="text-ink">{COMPANY_BY_ID[stats.top[0]].name}</strong> ({stats.top[1]})
+          </span>
+        )}
+        <span className="ml-auto">demo dataset · snapshot {new Date(DATASET_AS_OF).toUTCString().slice(5, 16)}</span>
+        <UtcClock />
+      </p>
+    </div>
+  );
+}
+
+// Compact status bar: data provenance and shortcuts.
+function StatusFooter() {
+  const stats = useMemo(() => {
+    const n = SIGNALS.length || 1;
+    const pct = (v: string) => Math.round((SIGNALS.filter((s) => s.verification === v).length / n) * 100);
+    const newest = SIGNALS.reduce((m, s) => (s.publishedAt > m ? s.publishedAt : m), "");
+    return { confirmed: pct("confirmed"), corroborated: pct("corroborated"), unverified: pct("unverified"), newest: newest.slice(0, 10) };
+  }, []);
+  return (
+    <footer className="no-print border-t border-line bg-white/80">
+      <p className="scrollbar-thin mx-auto flex max-w-[1760px] items-center gap-3 overflow-x-auto whitespace-nowrap px-3 py-2 text-xs text-muted sm:px-5">
+        <span>
+          signals: {stats.confirmed}% confirmed · {stats.corroborated}% corroborated · {stats.unverified}% unverified
+        </span>
+        <span>newest signal {stats.newest}</span>
+        <span>
+          companies, products &amp; signals are <strong className="text-ink">fictional demo data</strong> · stock quotes are live (Finnhub)
+        </span>
+        <Link className="text-primary-deep underline" href="/market-intelligence?tab=sources">
+          Source register
+        </Link>
+        <span className="ml-auto">
+          <kbd className="rounded border border-line px-1">/</kbd> search · <kbd className="rounded border border-line px-1">Esc</kbd> close
+        </span>
+      </p>
+    </footer>
+  );
+}
+
+function NavTabs() {
+  return (
+    <nav aria-label="Primary" className="no-print border-b border-line bg-softer/80 min-[1800px]:hidden">
+      <div className="mx-auto max-w-[1760px] px-3 sm:px-5">
+        <NavLinks />
       </div>
     </nav>
   );
@@ -190,7 +275,7 @@ function GlobalSearch() {
               setMobileOpen(false);
             }, 150)
           }
-          className="h-10 w-full rounded-xl border border-line bg-white pl-10 pr-10 text-[15px] shadow-sm placeholder:text-muted/80 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 md:w-[300px] lg:w-[380px]"
+          className="h-10 w-full rounded-xl border border-line bg-white pl-10 pr-10 text-[15px] shadow-sm placeholder:text-muted/80 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 md:w-[300px] lg:w-[360px] min-[1800px]:w-[260px]"
         />
         <kbd className="pointer-events-none absolute right-3 top-1/2 hidden -translate-y-1/2 rounded border border-line px-1.5 text-xs text-muted lg:block">/</kbd>
         {open && q.trim().length >= 2 && (

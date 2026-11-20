@@ -1,33 +1,19 @@
 "use client";
 
-import { ArrowRight, Filter, PencilRuler, Radio } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { useFiltered } from "@/lib/selectors";
 import { useStore } from "@/lib/store";
 import { SignalItem } from "../SignalItem";
-import { Button, DemoBadge, Empty, inputCls } from "../ui";
+import { Button, Empty, inputCls } from "../ui";
 
-export function RightRail() {
-  return (
-    <aside className="space-y-4" aria-label="Signals, pipeline and whiteboard">
-      <SignalsRail />
-      <PipelineSummary />
-      <WhiteboardQuick />
-    </aside>
-  );
-}
+// Bodies for the overview panels (the Panel wrapper supplies the card and header).
 
-function SignalsRail() {
+export function SignalsBody() {
   const { signals } = useFiltered();
   return (
-    <section className="card p-4" aria-labelledby="signals-title">
-      <div className="mb-2 flex items-center justify-between gap-2">
-        <h2 id="signals-title" className="flex items-center gap-2 text-lg font-semibold">
-          <Radio size={18} className="text-primary" aria-hidden /> Market Signals
-        </h2>
-        <DemoBadge label="Demo feed" className="!text-[10px]" />
-      </div>
+    <>
       {signals.length === 0 ? (
         <Empty title="No signals" hint="Nothing matches the current filters." />
       ) : (
@@ -42,19 +28,16 @@ function SignalsRail() {
       <Link href="/market-intelligence" className="mt-2 inline-flex items-center gap-1 text-[15px] font-medium text-primary-deep hover:underline">
         View all signals ({signals.length}) <ArrowRight size={16} />
       </Link>
-    </section>
+    </>
   );
 }
 
-function PipelineSummary() {
+export function PipelineBody() {
   const { opps } = useFiltered();
   const stages = useStore((s) => s.stages);
   const max = Math.max(1, ...stages.map((st) => opps.filter((o) => o.stage === st.id).length));
   return (
-    <section className="card p-4" aria-labelledby="pipe-title">
-      <h2 id="pipe-title" className="mb-3 flex items-center gap-2 text-lg font-semibold">
-        <Filter size={18} className="text-primary" aria-hidden /> Opportunity Pipeline
-      </h2>
+    <>
       <ul className="space-y-1.5">
         {stages.map((st) => {
           const n = opps.filter((o) => o.stage === st.id).length;
@@ -75,20 +58,17 @@ function PipelineSummary() {
       <Link href="/pipeline" className="mt-3 inline-flex items-center gap-1 text-[15px] font-medium text-primary-deep hover:underline">
         Open Pipeline <ArrowRight size={16} />
       </Link>
-    </section>
+    </>
   );
 }
 
-function WhiteboardQuick() {
+export function WhiteboardBody() {
   const boards = useStore((s) => s.boards);
   const add = useStore((s) => s.addWhiteboardItem);
   const [text, setText] = useState("");
   const [board, setBoard] = useState(boards[0]);
   return (
-    <section className="card p-4" aria-labelledby="wb-title">
-      <h2 id="wb-title" className="mb-1 flex items-center gap-2 text-lg font-semibold">
-        <PencilRuler size={18} className="text-primary" aria-hidden /> Whiteboard
-      </h2>
+    <>
       <p className="mb-3 text-sm text-muted">Turn market signals into opportunities, briefs and plans.</p>
       <form
         onSubmit={(e) => {
@@ -118,6 +98,6 @@ function WhiteboardQuick() {
       <Link href="/whiteboard" className="mt-3 flex w-full items-center justify-center gap-1 rounded-xl bg-primary px-4 py-2.5 font-medium text-white hover:bg-primary-deep">
         Open Whiteboard <ArrowRight size={16} />
       </Link>
-    </section>
+    </>
   );
 }
