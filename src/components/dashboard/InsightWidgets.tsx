@@ -1,14 +1,15 @@
 "use client";
 
-import { CalendarDays, ChevronDown, Info, Maximize2, Minimize2, Minus, Plus, Radio, TrendingUp, X } from "lucide-react";
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { CalendarDays, Info, Maximize2, Minimize2, Minus, Plus, Radio, TrendingUp, X } from "lucide-react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DATASET_AS_OF, SIGNALS } from "@/lib/data";
 import { CALENDAR_EVENTS, EVENT_TYPE_META, type CalendarEventType } from "@/lib/data/events";
 import { companyStageMap, matchSignal } from "@/lib/selectors";
 import { useStore } from "@/lib/store";
 import { SIGNAL_CATEGORY_COLORS, SIGNAL_CATEGORY_LABELS } from "@/lib/taxonomy";
 import type { SignalCategory } from "@/lib/types";
-import { DemoBadge, IconButton, cx } from "../ui";
+import { TICKER_GROUPS, TICKERS, type MarketSnapshot, type Quote, type TickerGroup } from "@/lib/market/tickers";
+import { DemoBadge, IconButton, Sparkline, cx } from "../ui";
 
 /* ------------------------------------------------------------------ */
 /* Shared helpers                                                      */
@@ -25,17 +26,6 @@ function useWidth<T extends HTMLElement>() {
     return () => ro.disconnect();
   }, []);
   return [ref, w] as const;
-}
-
-// Deterministic PRNG so the illustrative index is stable across renders/builds.
-function mulberry32(seed: number) {
-  return () => {
-    seed |= 0;
-    seed = (seed + 0x6d2b79f5) | 0;
-    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
 }
 
 const AS_OF = Date.parse(DATASET_AS_OF);
@@ -117,230 +107,245 @@ function LiveBadge({ label }: { label: string }) {
 }
 
 /* ------------------------------------------------------------------ */
-/* 1. Wearable segment index (illustrative)                            */
+/* 1. Wearable stocks — live quotes via /api/market/quotes (Finnhub)    */
 /* ------------------------------------------------------------------ */
 
-const SEGMENTS = [
-  { id: "watch", label: "Smartwatches", drift: 0.0002, vol: 0.006, seed: 11 },
-  { id: "ring", label: "Smart rings", drift: 0.0011, vol: 0.011, seed: 29 },
-  { id: "hear", label: "Hearables", drift: 0.0004, vol: 0.007, seed: 37 },
-  { id: "glass", label: "Smart glasses", drift: 0.0014, vol: 0.016, seed: 41 },
-  { id: "med", label: "Medical wearables", drift: 0.0008, vol: 0.008, seed: 53 },
-  { id: "band", label: "Fitness bands", drift: -0.0002, vol: 0.006, seed: 67 },
-  { id: "cloth", label: "Smart clothing", drift: 0.0006, vol: 0.013, seed: 79 },
-] as const;
-type SegmentId = (typeof SEGMENTS)[number]["id"];
+const POLL_MS = 60_000;
+const TICKER_BY_SYMBOL = Object.fromEntries(TICKERS.map((t) => [t.symbol, t]));
 
-const RANGES = [
-  { id: "1D", points: 48, stepMs: 30 * 60_000 },
-  { id: "1M", points: 30, stepMs: 86400_000 },
-  { id: "3M", points: 90, stepMs: 86400_000 },
-  { id: "1Y", points: 52, stepMs: 7 * 86400_000 },
-  { id: "5Y", points: 60, stepMs: 30 * 86400_000 },
-  { id: "All", points: 96, stepMs: 30 * 86400_000 },
-] as const;
-type RangeId = (typeof RANGES)[number]["id"];
+function useMarketSnapshot() {
+  const [data, setData] = useState<MarketSnapshot | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  // Real price points collected while this page is open (no history API on the free tier).
+  const [ticks, setTicks] = useState<Record<string, { t: number; p: number }[]>>({});
 
-function seriesFor(segId: SegmentId, rangeId: RangeId) {
-  const seg = SEGMENTS.find((s) => s.id === segId)!;
-  const range = RANGES.find((r) => r.id === rangeId)!;
-  const rand = mulberry32(seg.seed * 97 + range.points);
-  const scale = Math.sqrt(range.stepMs / 86400_000);
-  const vals: number[] = [];
-  let v = 100;
-  for (let i = 0; i < range.points; i++) {
-    v *= 1 + seg.drift * (range.stepMs / 86400_000) + (rand() - 0.5) * 2 * seg.vol * scale;
-    vals.push(v);
-  }
-  // Re-base so the latest value is comparable across ranges.
-  const last = vals[vals.length - 1];
-  return vals.map((x, i) => ({ t: AS_OF - (range.points - 1 - i) * range.stepMs, v: (x / last) * 100 * (1 + seg.drift * 120) }));
+  const load = useCallback(async () => {
+    try {
+      const res = await fetch("/api/market/quotes", { cache: "no-store" });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error ?? `HTTP ${res.status}`);
+      const snap = json as MarketSnapshot;
+      setData(snap);
+      setError(null);
+      setTicks((prev) => {
+        const next = { ...prev };
+        for (const q of snap.quotes) {
+          const arr = next[q.symbol] ?? [];
+          if (!arr.length || arr[arr.length - 1].t !== q.time) next[q.symbol] = [...arr, { t: q.time, p: q.price }].slice(-240);
+        }
+        return next;
+      });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to load");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    let timer: ReturnType<typeof setInterval> | null = null;
+    const start = () => {
+      if (timer) return;
+      void load();
+      timer = setInterval(() => void load(), POLL_MS);
+    };
+    const stop = () => {
+      if (timer) clearInterval(timer);
+      timer = null;
+    };
+    const onVis = () => (document.hidden ? stop() : start());
+    start();
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      stop();
+      document.removeEventListener("visibilitychange", onVis);
+    };
+  }, [load]);
+
+  return { data, error, loading, ticks, reload: load };
 }
 
-function changePct(segId: SegmentId, rangeId: RangeId) {
-  const s = seriesFor(segId, rangeId);
-  return ((s[s.length - 1].v - s[0].v) / s[0].v) * 100;
-}
+const money = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const signed = (n: number, d = 2) => `${n >= 0 ? "+" : ""}${n.toFixed(d)}`;
 
-function IndexChart({ segId, rangeId, height }: { segId: SegmentId; rangeId: RangeId; height: number }) {
+function MoveChart({ quotes, selected, onSelect, height }: { quotes: Quote[]; selected: string; onSelect: (s: string) => void; height: number }) {
   const [ref, w] = useWidth<HTMLDivElement>();
-  const [hover, setHover] = useState<number | null>(null);
-  const data = useMemo(() => seriesFor(segId, rangeId), [segId, rangeId]);
-  const pad = { l: 8, r: 44, t: 10, b: 24 };
-  const W = Math.max(w, 200);
-  const min = Math.min(...data.map((d) => d.v));
-  const max = Math.max(...data.map((d) => d.v));
-  const x = (i: number) => pad.l + (i / (data.length - 1)) * (W - pad.l - pad.r);
-  const y = (v: number) => pad.t + (1 - (v - min) / (max - min || 1)) * (height - pad.t - pad.b);
-  const line = data.map((d, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(d.v).toFixed(1)}`).join("");
-  const area = `${line}L${x(data.length - 1)},${height - pad.b}L${x(0)},${height - pad.b}Z`;
-  const up = data[data.length - 1].v >= data[0].v;
-  const color = up ? "#16A879" : "#E5484D";
-  const ticks = [0, 0.25, 0.5, 0.75, 1].map((f) => Math.round(f * (data.length - 1)));
-  const dayRange = rangeId === "1D";
-  const fmtTick = (t: number) =>
-    dayRange ? fmtDate(t, { hour: "2-digit", minute: "2-digit" }) : rangeId === "1M" || rangeId === "3M" ? fmtDate(t, { day: "numeric", month: "short" }) : fmtDate(t, { month: "short", year: "2-digit" });
-  const hv = hover !== null ? data[hover] : null;
-
+  const maxAbs = Math.max(0.5, ...quotes.map((q) => Math.abs(q.changePct)));
+  const rowH = Math.max(22, Math.min(34, height / Math.max(quotes.length, 1)));
+  const labelW = 58;
+  const valW = 58;
+  const W = Math.max(w, 220);
+  const mid = labelW + (W - labelW - valW) / 2;
+  const half = (W - labelW - valW) / 2;
   return (
-    <div ref={ref} className="relative w-full select-none">
+    <div ref={ref} className="w-full">
       {w > 0 && (
-        <svg
-          width={W}
-          height={height}
-          role="img"
-          aria-label={`Illustrative ${SEGMENTS.find((s) => s.id === segId)!.label} index, ${rangeId}, ${up ? "up" : "down"} ${Math.abs(changePct(segId, rangeId)).toFixed(1)} percent`}
-          onMouseMove={(e) => {
-            const r = (e.currentTarget as SVGSVGElement).getBoundingClientRect();
-            const i = Math.round(((e.clientX - r.left - pad.l) / (W - pad.l - pad.r)) * (data.length - 1));
-            setHover(Math.max(0, Math.min(data.length - 1, i)));
-          }}
-          onMouseLeave={() => setHover(null)}
-        >
-          <defs>
-            <linearGradient id={`g-${segId}`} x1="0" x2="0" y1="0" y2="1">
-              <stop offset="0%" stopColor={color} stopOpacity="0.28" />
-              <stop offset="100%" stopColor={color} stopOpacity="0" />
-            </linearGradient>
-          </defs>
-          {[0, 0.5, 1].map((f) => {
-            const v = min + f * (max - min);
+        <svg width={W} height={rowH * quotes.length + 4} role="img" aria-label="Today's percentage change by company">
+          <line x1={mid} x2={mid} y1={0} y2={rowH * quotes.length + 4} stroke="var(--color-line-strong)" />
+          {quotes.map((q, i) => {
+            const len = (Math.abs(q.changePct) / maxAbs) * half;
+            const up = q.changePct >= 0;
+            const y = i * rowH + 2;
             return (
-              <g key={f}>
-                <line x1={pad.l} x2={W - pad.r} y1={y(v)} y2={y(v)} stroke="var(--color-line)" strokeDasharray="3 4" />
-                <text x={W - pad.r + 6} y={y(v) + 4} fontSize="11" fill="var(--color-muted)">
-                  {v.toFixed(1)}
+              <g key={q.symbol} className="cursor-pointer" onClick={() => onSelect(q.symbol)}>
+                <title>{`${TICKER_BY_SYMBOL[q.symbol]?.name}: ${signed(q.changePct)}% today`}</title>
+                <rect x={0} y={y} width={W} height={rowH - 2} rx="6" fill={selected === q.symbol ? "var(--color-soft)" : "transparent"} />
+                <text x={8} y={y + rowH / 2 + 3} fontSize="12" fontWeight="600" fill="var(--color-ink)">
+                  {q.symbol}
+                </text>
+                <rect x={up ? mid : mid - len} y={y + rowH * 0.22} width={Math.max(len, 1.5)} height={rowH * 0.5} rx="3" fill={up ? "#16A879" : "#E5484D"} />
+                <text x={W - 6} y={y + rowH / 2 + 3} fontSize="12" textAnchor="end" fill={up ? "#0f8a63" : "#c53035"} className="tabular-nums">
+                  {signed(q.changePct)}%
                 </text>
               </g>
             );
           })}
-          <path d={area} fill={`url(#g-${segId})`} />
-          <path d={line} fill="none" stroke={color} strokeWidth="2" strokeLinejoin="round" />
-          {ticks.map((i) => (
-            <text key={i} x={x(i)} y={height - 6} fontSize="11" fill="var(--color-muted)" textAnchor={i === 0 ? "start" : i === data.length - 1 ? "end" : "middle"}>
-              {fmtTick(data[i].t)}
-            </text>
-          ))}
-          {hv && hover !== null && (
-            <g>
-              <line x1={x(hover)} x2={x(hover)} y1={pad.t} y2={height - pad.b} stroke="var(--color-muted)" strokeDasharray="2 3" />
-              <circle cx={x(hover)} cy={y(hv.v)} r="4" fill="#fff" stroke={color} strokeWidth="2" />
-            </g>
-          )}
         </svg>
-      )}
-      {hv && hover !== null && (
-        <div
-          className="pointer-events-none absolute top-1 rounded-lg border border-line bg-white px-2 py-1 text-xs shadow-md"
-          style={{ left: Math.min(Math.max(x(hover) - 60, 0), W - 130) }}
-        >
-          <strong className="tabular-nums">{hv.v.toFixed(2)}</strong>
-          <span className="ml-1 text-muted">{fmtDate(hv.t, dayRange ? { hour: "2-digit", minute: "2-digit", day: "numeric", month: "short" } : { day: "numeric", month: "short", year: "numeric" })}</span>
-        </div>
       )}
     </div>
   );
 }
 
-function SegmentIndexWidget({ expanded }: { expanded: boolean }) {
-  const [seg, setSeg] = useState<SegmentId>("watch");
-  const [range, setRange] = useState<RangeId>("1M");
-  const [moreOpen, setMoreOpen] = useState(false);
-  const primary = SEGMENTS.slice(0, 3);
-  const more = SEGMENTS.slice(3);
-  const pct = changePct(seg, range);
-  const series = seriesFor(seg, range);
-  const last = series[series.length - 1].v;
+function DayRange({ q }: { q: Quote }) {
+  const lo = Math.min(q.low, q.price);
+  const hi = Math.max(q.high, q.price);
+  const pos = (v: number) => `${((v - lo) / (hi - lo || 1)) * 100}%`;
+  return (
+    <div className="mt-3">
+      <div className="flex justify-between text-xs text-muted">
+        <span>Day low {money(q.low)}</span>
+        <span>Day high {money(q.high)}</span>
+      </div>
+      <div className="relative mt-1 h-2 rounded-full bg-gradient-to-r from-red-200 via-slate-200 to-emerald-200">
+        <span className="absolute top-1/2 h-3 w-0.5 -translate-y-1/2 bg-slate-500" style={{ left: pos(q.prevClose) }} title={`Previous close ${money(q.prevClose)}`} />
+        <span className="absolute top-1/2 h-4 w-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white bg-primary shadow" style={{ left: pos(q.price) }} title={`Last ${money(q.price)}`} />
+      </div>
+      <dl className="mt-2 grid grid-cols-3 gap-2 text-xs">
+        <div>
+          <dt className="text-muted">Open</dt>
+          <dd className="font-medium tabular-nums">{money(q.open)}</dd>
+        </div>
+        <div>
+          <dt className="text-muted">Prev close</dt>
+          <dd className="font-medium tabular-nums">{money(q.prevClose)}</dd>
+        </div>
+        <div>
+          <dt className="text-muted">Change</dt>
+          <dd className={cx("font-medium tabular-nums", q.change >= 0 ? "text-emerald-600" : "text-red-600")}>{signed(q.change)}</dd>
+        </div>
+      </dl>
+    </div>
+  );
+}
+
+function LiveMarketWidget({ expanded }: { expanded: boolean }) {
+  const { data, error, loading, ticks, reload } = useMarketSnapshot();
+  const [group, setGroup] = useState<TickerGroup>("brands");
+  const [selected, setSelected] = useState("AAPL");
+
+  if (loading && !data) return <p className="animate-pulse py-10 text-center text-sm text-muted">Loading live prices…</p>;
+  if (error && !data)
+    return (
+      <div className="py-8 text-center text-sm">
+        <p className="text-ink">Couldn’t load market data ({error}).</p>
+        <button type="button" onClick={() => void reload()} className="mt-2 font-medium text-primary hover:underline">
+          Retry
+        </button>
+      </div>
+    );
+  if (data && !data.configured)
+    return (
+      <div className="rounded-xl border border-dashed border-line-strong bg-softer p-4 text-sm">
+        <p className="font-semibold text-ink">Live prices are not connected yet</p>
+        <p className="mt-1 text-muted">
+          Add a Finnhub API key as the <code className="rounded bg-white px-1">FINNHUB_API_KEY</code> environment variable (server-side) and redeploy. Prices for {TICKERS.length} listed wearable companies will then refresh about every minute.
+        </p>
+      </div>
+    );
+  if (!data) return null;
+
+  const inGroup = data.quotes.filter((q) => TICKER_BY_SYMBOL[q.symbol]?.group === group);
+  const sel = data.quotes.find((q) => q.symbol === selected) ?? inGroup[0];
+  const selTicks = sel ? (ticks[sel.symbol] ?? []) : [];
+  const lastTrade = data.quotes.reduce((m, q) => Math.max(m, q.time), 0);
 
   return (
     <>
-      <div className="flex flex-wrap items-center gap-1" role="tablist" aria-label="Wearable segment">
-        {primary.map((s) => (
+      <div className="flex flex-wrap items-center gap-1" role="tablist" aria-label="Company group">
+        {TICKER_GROUPS.map((g) => (
           <button
-            key={s.id}
+            key={g.id}
             role="tab"
-            aria-selected={seg === s.id}
-            onClick={() => setSeg(s.id)}
-            className={cx("rounded-lg px-3 py-1.5 text-[15px]", seg === s.id ? "bg-soft font-semibold text-primary-deep" : "text-ink hover:bg-softer")}
+            aria-selected={group === g.id}
+            onClick={() => {
+              setGroup(g.id);
+              const first = data.quotes.find((q) => TICKER_BY_SYMBOL[q.symbol]?.group === g.id);
+              if (first) setSelected(first.symbol);
+            }}
+            className={cx("rounded-lg px-3 py-1.5 text-[15px]", group === g.id ? "bg-soft font-semibold text-primary-deep" : "text-ink hover:bg-softer")}
           >
-            {s.label}
+            {g.label}
           </button>
         ))}
-        <div className="relative">
-          <button
-            type="button"
-            aria-haspopup="menu"
-            aria-expanded={moreOpen}
-            onClick={() => setMoreOpen((v) => !v)}
-            className={cx("flex items-center gap-1 rounded-lg px-3 py-1.5 text-[15px]", more.some((m) => m.id === seg) ? "bg-soft font-semibold text-primary-deep" : "hover:bg-softer")}
-          >
-            {more.find((m) => m.id === seg)?.label ?? "More"} <ChevronDown size={15} />
-          </button>
-          {moreOpen && (
-            <ul role="menu" className="absolute left-0 top-full z-20 mt-1 w-48 rounded-xl border border-line bg-white p-1 shadow-[var(--shadow-pop)]">
-              {more.map((m) => (
-                <li key={m.id}>
-                  <button
-                    role="menuitem"
-                    type="button"
-                    className="w-full rounded-lg px-3 py-1.5 text-left text-sm hover:bg-softer"
-                    onClick={() => {
-                      setSeg(m.id);
-                      setMoreOpen(false);
-                    }}
-                  >
-                    {m.label}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
+      </div>
+
+      {sel && (
+        <div className="mt-3">
+          <p className="text-sm text-muted">
+            <span className="font-semibold text-ink">{TICKER_BY_SYMBOL[sel.symbol]?.name}</span> · {sel.symbol} · {TICKER_BY_SYMBOL[sel.symbol]?.wearable}
+          </p>
+          <div className="flex items-baseline gap-3">
+            <span className="text-2xl font-bold tabular-nums text-ink">${money(sel.price)}</span>
+            <span className={cx("text-sm font-semibold tabular-nums", sel.changePct >= 0 ? "text-emerald-600" : "text-red-600")}>
+              {sel.changePct >= 0 ? "▲" : "▼"} {signed(sel.change)} ({signed(sel.changePct)}%)
+            </span>
+            {selTicks.length > 1 && <Sparkline values={selTicks.map((x) => x.p)} color={sel.changePct >= 0 ? "#16A879" : "#E5484D"} width={90} height={26} />}
+          </div>
+          <DayRange q={sel} />
         </div>
-      </div>
+      )}
 
-      <div className="mt-3 flex items-baseline gap-3">
-        <span className="text-2xl font-bold tabular-nums text-ink">{last.toFixed(2)}</span>
-        <span className={cx("text-sm font-semibold tabular-nums", pct >= 0 ? "text-emerald-600" : "text-red-600")}>
-          {pct >= 0 ? "▲" : "▼"} {Math.abs(pct).toFixed(2)}% · {range}
-        </span>
-      </div>
-
+      <h3 className="mt-4 text-sm font-semibold text-ink">Today’s move</h3>
       <div className="mt-1">
-        <IndexChart segId={seg} rangeId={range} height={expanded ? 380 : 190} />
+        <MoveChart quotes={inGroup} selected={sel?.symbol ?? ""} onSelect={setSelected} height={expanded ? 320 : 180} />
       </div>
 
-      <div className="mt-2 flex gap-1" role="radiogroup" aria-label="Chart range">
-        {RANGES.map((r) => (
-          <button
-            key={r.id}
-            role="radio"
-            aria-checked={range === r.id}
-            onClick={() => setRange(r.id)}
-            className={cx("rounded-lg px-2.5 py-1 text-sm tabular-nums", range === r.id ? "bg-soft font-semibold text-primary-deep" : "text-muted hover:bg-softer")}
-          >
-            {r.id}
-          </button>
-        ))}
-      </div>
+      {expanded && (
+        <table className="mt-4 w-full text-left text-sm">
+          <thead className="text-xs text-muted">
+            <tr>
+              <th className="py-1">Company</th>
+              <th>Wearable business</th>
+              <th className="text-right">Price</th>
+              <th className="text-right">Change</th>
+            </tr>
+          </thead>
+          <tbody>
+            {data.quotes.map((q) => (
+              <tr key={q.symbol} className="border-t border-line">
+                <td className="py-1.5 font-medium">
+                  {TICKER_BY_SYMBOL[q.symbol]?.name} <span className="text-muted">{q.symbol}</span>
+                </td>
+                <td className="text-muted">{TICKER_BY_SYMBOL[q.symbol]?.wearable}</td>
+                <td className="text-right tabular-nums">{money(q.price)}</td>
+                <td className={cx("text-right tabular-nums", q.changePct >= 0 ? "text-emerald-600" : "text-red-600")}>{signed(q.changePct)}%</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
 
-      <ul className="mt-3 divide-y divide-line rounded-xl border border-line">
-        {SEGMENTS.slice(0, expanded ? SEGMENTS.length : 4).map((s) => {
-          const c = changePct(s.id, "1D");
-          return (
-            <li key={s.id}>
-              <button type="button" onClick={() => setSeg(s.id)} className={cx("flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm hover:bg-softer", seg === s.id && "bg-softer")}>
-                <span className="flex-1 font-medium">{s.label}</span>
-                <span className="tabular-nums text-muted">{seriesFor(s.id, "1D").at(-1)!.v.toFixed(2)}</span>
-                <span className={cx("w-16 text-right tabular-nums", c >= 0 ? "text-emerald-600" : "text-red-600")}>
-                  {c >= 0 ? "+" : ""}
-                  {c.toFixed(2)}%
-                </span>
-              </button>
-            </li>
-          );
-        })}
-      </ul>
-      <p className="mt-2 text-xs text-muted">Illustrative index (base 100), generated for the demo. Not market, price or shipment data.</p>
+      <p className="mt-3 text-xs text-muted">
+        <span className={cx("mr-1 inline-block h-2 w-2 rounded-full", data.market.isOpen ? "bg-emerald-500" : "bg-slate-400")} aria-hidden />
+        US market {data.market.isOpen === null ? "status unknown" : data.market.isOpen ? `open${data.market.session ? ` (${data.market.session})` : ""}` : "closed"} · Last trade{" "}
+        {lastTrade ? new Date(lastTrade * 1000).toLocaleString("en-GB", { hour: "2-digit", minute: "2-digit", day: "numeric", month: "short" }) : "—"} · Prices from{" "}
+        <a href="https://finnhub.io" target="_blank" rel="noreferrer" className="underline">
+          Finnhub
+        </a>
+        , may be delayed. Not investment advice.
+        {data.failed.length > 0 && ` Unavailable: ${data.failed.join(", ")}.`}
+      </p>
     </>
   );
 }
@@ -582,9 +587,9 @@ function CalendarWidget({ expanded }: { expanded: boolean }) {
 
 const META: Record<WidgetId, { title: string; icon: ReactNode; info: string }> = {
   index: {
-    title: "Wearable Segment Index",
+    title: "Wearable Stocks",
     icon: <TrendingUp size={18} />,
-    info: "An illustrative, deterministic index per wearable segment (base 100) to demonstrate the charting module. It is generated for the demo and is not market, price or shipment data.",
+    info: "Live quotes for publicly listed companies with wearable product lines, fetched server-side from Finnhub and refreshed about every minute. The mini sparkline only covers price points seen since you opened this page. Prices may be delayed; not investment advice.",
   },
   activity: {
     title: "Signal Activity",
@@ -617,12 +622,12 @@ export function InsightWidgets() {
   const ids: WidgetId[] = ["index", "activity", "calendar"];
   const visible = ids.filter((id) => !closed.includes(id));
   const badge: Record<WidgetId, ReactNode> = {
-    index: <DemoBadge className="!px-1.5 !py-0 !text-[10px]" label="Illustrative" />,
+    index: <LiveBadge label="Finnhub" />,
     activity: <LiveBadge label="from dataset" />,
     calendar: <DemoBadge className="!px-1.5 !py-0 !text-[10px]" />,
   };
   const body = (id: WidgetId) =>
-    id === "index" ? <SegmentIndexWidget expanded={expanded === id} /> : id === "activity" ? <SignalActivityWidget expanded={expanded === id} /> : <CalendarWidget expanded={expanded === id} />;
+    id === "index" ? <LiveMarketWidget expanded={expanded === id} /> : id === "activity" ? <SignalActivityWidget expanded={expanded === id} /> : <CalendarWidget expanded={expanded === id} />;
 
   return (
     <div className="mt-4">

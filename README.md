@@ -24,4 +24,4 @@ npm run lint
 npm run build
 ```
 
-No environment variables are required.
+Optional: `FINNHUB_API_KEY` (server-side) enables live wearable-company stock quotes. Without it the Wearable Stocks widget shows a setup notice.
