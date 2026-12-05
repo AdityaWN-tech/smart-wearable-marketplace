@@ -8,7 +8,7 @@ import { BUILT_IN_VIEWS, useStore } from "@/lib/store";
 import { LAYERS, REGION_LABELS, REGION_VIEW, TIME_WINDOWS } from "@/lib/taxonomy";
 import type { Filters, RegionId } from "@/lib/types";
 import { DemoBadge, IconButton, cx } from "../ui";
-import { FlatMap, type MapHandle } from "./FlatMap";
+import { FlatMap, SHADES, type MapHandle } from "./FlatMap";
 
 function useMediaQuery(q: string) {
   return useSyncExternalStore(
@@ -76,6 +76,11 @@ export function TimePills({ value, onChange }: { value: Filters["timeWindow"]; o
 
 export function GlobeCard() {
   const { markers, arcs, layerCounts, companies, signals } = useFiltered();
+  const countryCounts = useMemo(() => {
+    const out: Record<string, number> = {};
+    for (const s of signals) out[s.country] = (out[s.country] ?? 0) + 1;
+    return out;
+  }, [signals]);
   const filters = useStore((s) => s.filters);
   const setFilters = useStore((s) => s.setFilters);
   const layers = useStore((s) => s.layers);
@@ -203,7 +208,7 @@ export function GlobeCard() {
           onKeyDown={onKey}
           className="absolute inset-0 cursor-grab touch-none overflow-hidden active:cursor-grabbing"
           style={{
-            background: "linear-gradient(#e8f7fb, #cbe9f0)",
+            background: "#ffffff",
           }}
         >
           {size.w > 0 && (
@@ -213,6 +218,7 @@ export function GlobeCard() {
                 height={size.h}
                 padLeft={size.w > 760 ? 265 : 0}
                 markers={markers}
+                countryCounts={countryCounts}
                 arcs={arcs}
                 showArcs={showArcs}
                 selectedId={selectedMarkerId}
@@ -306,6 +312,19 @@ export function GlobeCard() {
           <p className="rounded-lg bg-white/85 px-2 py-1 text-[11px] text-muted">
             {markers.length} markers · {companies.length} companies · {signals.length} signals <DemoBadge className="ml-1 !px-1.5 !py-0 !text-[10px]" />
           </p>
+        </div>
+
+        {/* Legend */}
+        <div className="pointer-events-none absolute bottom-3 left-1/2 z-10 hidden -translate-x-1/2 sm:block">
+          <div className="flex items-center gap-3 whitespace-nowrap rounded-xl border border-line bg-white/90 px-3 py-1.5 text-xs text-ink shadow-sm">
+            <span className="font-medium">Signals by country ({TIME_WINDOWS.find((t) => t.id === filters.timeWindow)?.short})</span>
+            {SHADES.map((sh) => (
+              <span key={sh.id} className="flex items-center gap-1">
+                <span className="h-3 w-3 rounded-sm border border-line" style={{ background: sh.fill }} aria-hidden />
+                {sh.label}
+              </span>
+            ))}
+          </div>
         </div>
 
         {/* Controls */}

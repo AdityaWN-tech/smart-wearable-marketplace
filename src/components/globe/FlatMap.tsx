@@ -1,16 +1,34 @@
 "use client";
 
-// Flat political-style world map (SVG) for the "Global situation" panel.
+// Flat choropleth world map (SVG) for the "Global situation" panel: countries
+// shaded Low / Medium / High by the number of signals in the current filters.
 import { geoMercator, geoPath } from "d3-geo";
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
-import { feature, neighbors } from "topojson-client";
+import { feature } from "topojson-client";
 import type { GeometryCollection, Topology } from "topojson-specification";
 import countriesTopo from "world-atlas/countries-110m.json";
 import type { Arc, Marker } from "@/lib/selectors";
 import { LAYER_BY_ID } from "@/lib/taxonomy";
 
-const PALETTE = ["#0B9AAD", "#F7C394", "#F39C1E", "#DC4430", "#5BC8CB", "#F9BC37", "#E36A55", "#FBD58A"];
-const NAME_ALIAS: Record<string, string> = { "United States of America": "United States", "Dem. Rep. Congo": "DR Congo", "Central African Rep.": "C. African Rep." };
+// Shades follow a single-hue blue scale; "none" is a neutral grey so empty ≠ low.
+export const SHADES = [
+  { id: "none", label: "No signals", fill: "#E3E8EE", min: 0 },
+  { id: "low", label: "Low (1)", fill: "#CDEFFA", min: 1 },
+  { id: "medium", label: "Medium (2–3)", fill: "#1A9DE0", min: 2 },
+  { id: "high", label: "High (4+)", fill: "#0B2E73", min: 4 },
+] as const;
+const shadeFor = (n: number) => [...SHADES].reverse().find((sh) => n >= sh.min)!.fill;
+// Atlas names that differ from the names used in our data.
+const ATLAS_ALIAS: Record<string, string> = { "United States of America": "United States" };
+
+const topo = countriesTopo as unknown as Topology<{ countries: GeometryCollection }>;
+const COUNTRIES = (feature(topo, topo.objects.countries) as unknown as GeoJSON.FeatureCollection).features
+  .map((f) => {
+    const raw = (f.properties as { name: string }).name;
+    return { f, name: ATLAS_ALIAS[raw] ?? raw };
+  })
+  .filter((c) => c.name !== "Antarctica");
+
 export interface MapHandle {
   zoomBy: (factor: number) => void; // factor < 1 zooms in
   reset: () => void;
@@ -21,26 +39,12 @@ export interface MapHandle {
 const MIN_K = 1;
 const MAX_K = 8;
 
-const topo = countriesTopo as unknown as Topology<{ countries: GeometryCollection }>;
-const GEOMS = topo.objects.countries.geometries;
-const FEATURES = (feature(topo, topo.objects.countries) as unknown as GeoJSON.FeatureCollection).features;
-// Greedy map colouring: neighbouring countries never share a colour.
-const COLORS: string[] = (() => {
-  const adj = neighbors(GEOMS);
-  const out: string[] = [];
-  GEOMS.forEach((_, i) => {
-    const taken = new Set(adj[i].map((j) => out[j]));
-    out[i] = PALETTE.find((c) => !taken.has(c)) ?? PALETTE[i % PALETTE.length];
-  });
-  return out;
-})();
-const COUNTRIES = FEATURES.map((f, i) => ({ f, color: COLORS[i], name: (f.properties as { name: string }).name })).filter((c) => c.name !== "Antarctica");
-
 interface Props {
   width: number;
   height: number;
   padLeft: number; // room taken by the control column on wide screens
   markers: Marker[];
+  countryCounts: Record<string, number>;
   arcs: Arc[];
   showArcs: boolean;
   selectedId: string | null;
@@ -50,24 +54,14 @@ interface Props {
 
 type View = { k: number; x: number; y: number };
 
-export const FlatMap = forwardRef<MapHandle, Props>(function FlatMap({ width, height, padLeft, markers, arcs, showArcs, selectedId, reducedMotion, onSelect }, ref) {
+export const FlatMap = forwardRef<MapHandle, Props>(function FlatMap({ width, height, padLeft, markers, countryCounts, arcs, showArcs, selectedId, reducedMotion, onSelect }, ref) {
   const projection = useMemo(
     () => geoMercator().fitExtent([[padLeft + 8, 8], [width - 64, height - 8]], { type: "FeatureCollection", features: COUNTRIES.map((c) => c.f) }),
     [width, height, padLeft],
   );
   const path = useMemo(() => geoPath(projection), [projection]);
 
-  // Geometry and label anchors are computed once per size, not per zoom.
-  const shapes = useMemo(
-    () =>
-      COUNTRIES.map(({ f, color, name }) => {
-        // Label the largest polygon so e.g. the US label is not pulled towards Alaska.
-        const polys = f.geometry.type === "MultiPolygon" ? f.geometry.coordinates.map((c) => ({ type: "Polygon" as const, coordinates: c })) : [f.geometry];
-        const main = polys.reduce((a, b) => (path.area(b) > path.area(a) ? b : a));
-        return { d: path(f) ?? "", color, name: NAME_ALIAS[name] ?? name, area: path.area(main), at: path.centroid(main) };
-      }),
-    [path],
-  );
+  const shapes = useMemo(() => COUNTRIES.map(({ f, name }) => ({ d: path(f) ?? "", name })), [path]);
 
   const [view, setView] = useState<View>({ k: 1, x: 0, y: 0 });
   const [dragging, setDragging] = useState(false);
@@ -165,25 +159,16 @@ export const FlatMap = forwardRef<MapHandle, Props>(function FlatMap({ width, he
       }}
     >
       <g style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${k})`, transformOrigin: "0 0", transition: dragging || reducedMotion ? "none" : "transform 450ms ease" }}>
-        {shapes.map((s) => (
-          <path key={s.name} d={s.d} fill={s.color} stroke="#ffffff" strokeWidth={0.6 / k} strokeLinejoin="round">
-            <title>{s.name}</title>
-          </path>
-        ))}
-        <g pointerEvents="none" fill="#fff" textAnchor="middle" dominantBaseline="central" style={{ fontWeight: 500 }}>
-          {shapes.map((s) => {
-            const side = Math.sqrt(s.area) * k; // on-screen size of the country
-            const font = Math.min(30, Math.max(8, side / 4.5));
-            if (side < 24 || s.name.length * font * 0.5 > side * 1.9) return null;
-            return (
-              <text key={s.name} x={s.at[0]} y={s.at[1]} fontSize={font / k} style={{ paintOrder: "stroke" }} stroke="rgba(0,0,0,0.18)" strokeWidth={1.5 / k}>
-                {s.name}
-              </text>
-            );
-          })}
-        </g>
+        {shapes.map((s) => {
+          const n = countryCounts[s.name] ?? 0;
+          return (
+            <path key={s.name} d={s.d} fill={shadeFor(n)} stroke="#ffffff" strokeWidth={0.6 / k} strokeLinejoin="round">
+              <title>{`${s.name}: ${n} signal${n === 1 ? "" : "s"}`}</title>
+            </path>
+          );
+        })}
         {arcPaths.map((a) => (
-          <path key={a.id} d={a.d} fill="none" stroke="#145A9C" strokeOpacity={0.7} strokeWidth={1.4 / k} strokeDasharray={`${5 / k} ${3 / k}`}>
+          <path key={a.id} d={a.d} fill="none" stroke="#F59E0B" strokeOpacity={0.85} strokeWidth={1.4 / k} strokeDasharray={`${5 / k} ${3 / k}`}>
             <title>{a.label}</title>
           </path>
         ))}
