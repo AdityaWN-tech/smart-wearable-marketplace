@@ -1,7 +1,6 @@
 "use client";
 
-import { Expand, Filter, GitCommitHorizontal, Globe2, List, Minimize2, Minus, Pause, Play, Plus, RotateCcw, Sunrise } from "lucide-react";
-import dynamic from "next/dynamic";
+import { Expand, Filter, GitCommitHorizontal, List, Minimize2, Minus, Plus, RotateCcw } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { COUNTRIES_BY_REGION } from "@/lib/data";
 import { activeFilterCount, type Marker, useFiltered } from "@/lib/selectors";
@@ -9,32 +8,7 @@ import { BUILT_IN_VIEWS, useStore } from "@/lib/store";
 import { LAYERS, REGION_LABELS, REGION_VIEW, TIME_WINDOWS } from "@/lib/taxonomy";
 import type { Filters, RegionId } from "@/lib/types";
 import { DemoBadge, IconButton, cx } from "../ui";
-import type { GlobeHandle } from "./GlobeCanvas";
-import { CHORO_BUCKETS, countSignalsByCountry } from "./choropleth";
-
-const GlobeCanvas = dynamic(() => import("./GlobeCanvas").then((m) => m.GlobeCanvas), {
-  ssr: false,
-  loading: () => <GlobeSkeleton label="Loading 3D globe…" />,
-});
-
-function GlobeSkeleton({ label }: { label: string }) {
-  return (
-    <div className="flex h-full w-full items-center justify-center" role="status">
-      <div className="relative flex aspect-square w-[min(72%,520px)] items-center justify-center rounded-full bg-[radial-gradient(circle_at_35%_30%,#3b82c4,#0b2a52_70%)] shadow-[0_0_80px_rgba(111,184,255,0.45),inset_-30px_-40px_80px_rgba(0,0,0,0.5)]">
-        <span className="animate-pulse text-[15px] font-medium text-white/90">{label}</span>
-      </div>
-    </div>
-  );
-}
-
-function hasWebGL() {
-  try {
-    const c = document.createElement("canvas");
-    return !!(c.getContext("webgl2") || c.getContext("webgl"));
-  } catch {
-    return false;
-  }
-}
+import { FlatMap, type MapHandle } from "./FlatMap";
 
 function useMediaQuery(q: string) {
   return useSyncExternalStore(
@@ -102,7 +76,6 @@ export function TimePills({ value, onChange }: { value: Filters["timeWindow"]; o
 
 export function GlobeCard() {
   const { markers, arcs, layerCounts, companies, signals } = useFiltered();
-  const countryCounts = useMemo(() => countSignalsByCountry(signals), [signals]);
   const filters = useStore((s) => s.filters);
   const setFilters = useStore((s) => s.setFilters);
   const layers = useStore((s) => s.layers);
@@ -112,28 +85,19 @@ export function GlobeCard() {
   const select = useStore((s) => s.select);
   const selected = useStore((s) => s.selected);
   const focus = useStore((s) => s.focus);
-  const autoRotatePref = useStore((s) => s.autoRotate);
-  const setAutoRotate = useStore((s) => s.setAutoRotate);
   const customViews = useStore((s) => s.customViews);
   const activeViewId = useStore((s) => s.activeViewId);
   const applyView = useStore((s) => s.applyView);
   const setFiltersOpen = useStore((s) => s.setFiltersOpen);
   const reducedMotion = useReducedMotion();
-  // Static by default (explicit opt-in via the play button or Settings).
-  const autoRotate = autoRotatePref ?? false;
-  const [horizon, setHorizon] = useState(false);
 
   const [expanded, setExpanded] = useState(false);
-  const [ready, setReady] = useState(false);
-  const [lost, setLost] = useState(false);
-  const [instance, setInstance] = useState(0);
   const [showList, setShowList] = useState(false);
   const [layersPref, setLayersOpen] = useState<boolean | null>(null);
   const narrow = useMediaQuery("(max-width: 767px)");
   const layersOpen = layersPref ?? !narrow;
-  const webgl = useSyncExternalStore(() => () => {}, hasWebGL, () => true);
   const wrapRef = useRef<HTMLDivElement>(null);
-  const globe = useRef<GlobeHandle>(null);
+  const globe = useRef<MapHandle>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
 
   useEffect(() => {
@@ -157,18 +121,18 @@ export function GlobeCard() {
 
   // External focus requests (e.g. "Show on globe" from a drawer).
   useEffect(() => {
-    if (focus && ready) globe.current?.flyTo(focus.lat, focus.lng, focus.altitude);
-  }, [focus, ready]);
+    if (focus) globe.current?.flyTo(focus.lat, focus.lng, focus.altitude);
+  }, [focus]);
 
   // Fly to the selected region when the region filter changes.
   const prevRegion = useRef(filters.region);
   useEffect(() => {
-    if (prevRegion.current === filters.region || !ready) return;
+    if (prevRegion.current === filters.region) return;
     prevRegion.current = filters.region;
     if (filters.region === "global") return globe.current?.reset();
     const v = REGION_VIEW[filters.region];
     globe.current?.flyTo(v.lat, v.lng, v.altitude);
-  }, [filters.region, ready]);
+  }, [filters.region]);
 
   const selectedMarkerId = useMemo(() => {
     if (!selected) return null;
@@ -185,9 +149,6 @@ export function GlobeCard() {
     },
     [select],
   );
-  const onReady = useCallback(() => setReady(true), []);
-  const onContextLost = useCallback(() => setLost(true), []);
-  const onInteract = useCallback(() => {}, []);
 
   const onKey = (e: React.KeyboardEvent) => {
     const g = globe.current;
@@ -227,7 +188,7 @@ export function GlobeCard() {
           {signals.length} signals · {TIME_WINDOWS.find((t) => t.id === filters.timeWindow)?.short}
         </span>
         <p className="hidden truncate text-sm text-muted md:block">Brands, manufacturers, suppliers, buyers, R&amp;D and demand signals</p>
-        <IconButton label={expanded ? "Exit expanded globe" : "Expand globe"} onClick={() => setExpanded((v) => !v)} className="ml-auto h-8 w-8 border-0 shadow-none">
+        <IconButton label={expanded ? "Exit expanded map" : "Expand map"} onClick={() => setExpanded((v) => !v)} className="ml-auto h-8 w-8 border-0 shadow-none">
           {expanded ? <Minimize2 size={16} /> : <Expand size={16} />}
         </IconButton>
       </div>
@@ -238,54 +199,26 @@ export function GlobeCard() {
           ref={wrapRef}
           tabIndex={0}
           role="application"
-          aria-label="Interactive 3D globe. Arrow keys rotate, plus and minus zoom, 0 resets. Use the marker list for keyboard selection."
+          aria-label="Interactive world map. Arrow keys pan, plus and minus zoom, 0 resets. Use the marker list for keyboard selection."
           onKeyDown={onKey}
           className="absolute inset-0 cursor-grab touch-none overflow-hidden active:cursor-grabbing"
           style={{
-            background:
-              "radial-gradient(ellipse 70% 60% at 55% 100%, rgba(60,110,190,0.22) 0%, rgba(10,14,22,0) 70%), linear-gradient(#0b0c0f, #07080a)",
+            background: "linear-gradient(#e8f7fb, #cbe9f0)",
           }}
         >
-          {!webgl ? (
-            <WebGLFallback markers={markers} onPick={(m) => onSelect(m)} reason="WebGL is not available in this browser, so the 3D globe can’t render." />
-          ) : lost ? (
-            <WebGLFallback
-              markers={markers}
-              onPick={(m) => onSelect(m)}
-              reason="The graphics context was lost (GPU reset or too many WebGL pages)."
-              retry={() => {
-                setLost(false);
-                setReady(false);
-                setInstance((i) => i + 1);
-              }}
-            />
-          ) : (
-            size.w > 0 && (
-              <GlobeCanvas
-                key={instance}
+          {size.w > 0 && (
+              <FlatMap
                 ref={globe}
                 width={size.w}
                 height={size.h}
-                offsetX={size.w > 760 ? Math.min(130, size.w * 0.1) : 0}
-                horizon={horizon}
+                padLeft={size.w > 760 ? 265 : 0}
                 markers={markers}
-                countryCounts={countryCounts}
                 arcs={arcs}
                 showArcs={showArcs}
                 selectedId={selectedMarkerId}
-                autoRotate={autoRotate}
                 reducedMotion={reducedMotion}
                 onSelect={onSelect}
-                onReady={onReady}
-                onContextLost={onContextLost}
-                onInteract={onInteract}
               />
-            )
-          )}
-          {webgl && !lost && !ready && size.w > 0 && (
-            <div className="pointer-events-none absolute inset-0">
-              <GlobeSkeleton label="Preparing geography…" />
-            </div>
           )}
         </div>
 
@@ -375,36 +308,16 @@ export function GlobeCard() {
           </p>
         </div>
 
-        {/* Choropleth legend */}
-        <div className="pointer-events-none absolute bottom-3 left-1/2 z-10 hidden -translate-x-1/2 sm:block">
-          <div className="pointer-events-auto flex items-center gap-3 whitespace-nowrap rounded-xl border border-white/15 bg-[#071a33]/75 px-3 py-1.5 text-xs text-white/85 shadow-lg backdrop-blur">
-            <span className="font-medium">Signals by country ({TIME_WINDOWS.find((t) => t.id === filters.timeWindow)?.short})</span>
-            {[...CHORO_BUCKETS].reverse().map((b) => (
-              <span key={b.label} className="flex items-center gap-1">
-                <span className="h-3 w-3 rounded-sm" style={{ background: b.swatch }} aria-hidden />
-                {b.label}
-              </span>
-            ))}
-            <span className="text-white/60">· {Object.keys(countryCounts).length} countries · demo data</span>
-          </div>
-        </div>
-
         {/* Controls */}
-        <div className="absolute bottom-3 right-3 z-10 flex flex-col gap-2 sm:bottom-5 sm:right-5" role="toolbar" aria-label="Globe controls">
-          <IconButton label="Zoom in" onClick={() => globe.current?.zoomBy(0.7)} disabled={!ready}>
+        <div className="absolute bottom-3 right-3 z-10 flex flex-col gap-2 sm:bottom-5 sm:right-5" role="toolbar" aria-label="Map controls">
+          <IconButton label="Zoom in" onClick={() => globe.current?.zoomBy(0.7)}>
             <Plus size={18} />
           </IconButton>
-          <IconButton label="Zoom out" onClick={() => globe.current?.zoomBy(1.4)} disabled={!ready}>
+          <IconButton label="Zoom out" onClick={() => globe.current?.zoomBy(1.4)}>
             <Minus size={18} />
           </IconButton>
-          <IconButton label="Reset view" onClick={() => globe.current?.reset()} disabled={!ready}>
+          <IconButton label="Reset view" onClick={() => globe.current?.reset()}>
             <RotateCcw size={18} />
-          </IconButton>
-          <IconButton label={horizon ? "Show full globe" : "Show horizon view"} aria-pressed={!horizon} onClick={() => setHorizon((v) => !v)} disabled={!ready}>
-            {horizon ? <Globe2 size={18} /> : <Sunrise size={18} />}
-          </IconButton>
-          <IconButton label={autoRotate ? "Pause auto-rotate" : "Start auto-rotate"} aria-pressed={autoRotate} onClick={() => setAutoRotate(!autoRotate)}>
-            {autoRotate ? <Pause size={18} /> : <Play size={18} />}
           </IconButton>
           <IconButton label="Accessible marker list" aria-pressed={showList} onClick={() => setShowList((v) => !v)}>
             <List size={18} />
@@ -440,23 +353,6 @@ function MarkerList({ markers, onPick }: { markers: Marker[]; onPick: (m: Marker
         ))}
         {markers.length === 0 && <li className="p-3 text-sm text-muted">No markers match the current filters and layers.</li>}
       </ul>
-    </div>
-  );
-}
-
-function WebGLFallback({ markers, onPick, reason, retry }: { markers: Marker[]; onPick: (m: Marker) => void; reason: string; retry?: () => void }) {
-  return (
-    <div className="flex h-full flex-col items-center justify-center gap-3 p-6 pt-24 text-center">
-      <p className="max-w-md font-medium text-ink">{reason}</p>
-      <p className="max-w-md text-sm text-muted">Filters, layers and details still work — pick a location from the list below.</p>
-      {retry && (
-        <button type="button" onClick={retry} className="rounded-xl bg-primary px-4 py-2 font-medium text-white">
-          Reload globe
-        </button>
-      )}
-      <div className="h-56 w-full max-w-md overflow-hidden rounded-2xl border border-line bg-white text-left">
-        <MarkerList markers={markers} onPick={onPick} />
-      </div>
     </div>
   );
 }

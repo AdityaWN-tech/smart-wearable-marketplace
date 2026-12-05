@@ -58,7 +58,6 @@ interface PersistedState {
   readNotifications: string[];
   hiddenTiles: string[];
   openPanels: string[]; // overview panels shown in the grid; the rest sit in the Minimised dock
-  autoRotate: boolean | null; // null = follow prefers-reduced-motion
 }
 
 interface UiState {
@@ -105,7 +104,6 @@ interface Actions {
   toggleTileHidden: (id: string) => void;
   togglePanel: (id: string) => void;
   setOpenPanels: (ids: string[]) => void;
-  setAutoRotate: (v: boolean | null) => void;
   resetDemo: () => void;
 }
 
@@ -130,7 +128,6 @@ const initialPersisted: PersistedState = {
   readNotifications: [],
   hiddenTiles: [],
   openPanels: ["signals", "since-last-visit", "pipeline"],
-  autoRotate: null,
 };
 
 export const useStore = create<PersistedState & UiState & Actions>()(
@@ -220,7 +217,6 @@ export const useStore = create<PersistedState & UiState & Actions>()(
       toggleTileHidden: (id) => set((s) => ({ hiddenTiles: s.hiddenTiles.includes(id) ? s.hiddenTiles.filter((x) => x !== id) : [...s.hiddenTiles, id] })),
       togglePanel: (id) => set((s) => ({ openPanels: s.openPanels.includes(id) ? s.openPanels.filter((x) => x !== id) : [...s.openPanels, id] })),
       setOpenPanels: (openPanels) => set({ openPanels }),
-      setAutoRotate: (autoRotate) => set({ autoRotate }),
       resetDemo: () => set({ ...initialPersisted, toast: "Demo workspace reset" }),
     }),
     {

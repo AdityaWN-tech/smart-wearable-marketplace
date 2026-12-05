@@ -369,10 +369,10 @@ function HelpButton() {
       <Modal open={open} onClose={() => setOpen(false)} title="Help & shortcuts" footer={<Button onClick={() => setOpen(false)}>Close</Button>}>
         <div className="space-y-4 text-[15px]">
           <section>
-            <h3 className="font-semibold">Globe</h3>
+            <h3 className="font-semibold">Map</h3>
             <ul className="mt-1 list-disc space-y-1 pl-5 text-muted">
               <li>Drag to rotate · scroll or pinch to zoom · right-drag / two-finger drag to pan.</li>
-              <li>Focus the globe and use arrow keys to rotate, + / − to zoom, 0 to reset.</li>
+              <li>Focus the map and use arrow keys to pan, + / − to zoom, 0 to reset.</li>
               <li>Click a marker to focus it and open details. Clusters zoom in.</li>
             </ul>
           </section>

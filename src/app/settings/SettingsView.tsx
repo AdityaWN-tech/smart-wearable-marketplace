@@ -7,8 +7,6 @@ import { useStore } from "@/lib/store";
 import { TILES } from "@/lib/tiles";
 
 export function SettingsView() {
-  const autoRotate = useStore((s) => s.autoRotate);
-  const setAutoRotate = useStore((s) => s.setAutoRotate);
   const hidden = useStore((s) => s.hiddenTiles);
   const toggleHidden = useStore((s) => s.toggleTileHidden);
   const stages = useStore((s) => s.stages);
@@ -18,21 +16,6 @@ export function SettingsView() {
     <div className="max-w-3xl">
       <PageHeader title="Settings" subtitle="Workspace preferences, layout and data sources." />
       <div className="space-y-4">
-        <section className="card p-5">
-          <h2 className="mb-2 text-lg font-semibold">Globe</h2>
-          <fieldset>
-            <legend className="mb-1 text-sm font-medium">Auto-rotate</legend>
-            {[
-              [null, "Off — globe stays still (default)"],
-              [true, "On — rotate slowly when idle"],
-            ].map(([v, label]) => (
-              <label key={String(v)} className="flex items-center gap-2 py-1 text-[15px]">
-                <input type="radio" name="autorotate" className="accent-[var(--color-primary)]" checked={(autoRotate === false ? null : autoRotate) === v} onChange={() => setAutoRotate(v as boolean | null)} />
-                {label as string}
-              </label>
-            ))}
-          </fieldset>
-        </section>
         <section className="card p-5">
           <h2 className="mb-2 text-lg font-semibold">Overview tiles</h2>
           <ul className="grid gap-1 sm:grid-cols-2">

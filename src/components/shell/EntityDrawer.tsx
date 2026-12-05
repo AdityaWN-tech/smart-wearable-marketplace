@@ -180,7 +180,7 @@ function CompanyDetail({ c, highlightLocation }: { c: Company; highlightLocation
                 </p>
               </div>
               <Button size="sm" variant="ghost" onClick={() => show(l.lat, l.lng)}>
-                <Globe2 size={15} /> Show on globe
+                <Globe2 size={15} /> Show on map
               </Button>
             </li>
           ))}
@@ -383,7 +383,7 @@ function SignalDetail({ s }: { s: Signal }) {
           <ExternalLink size={15} /> Open source
         </a>
         <Button size="sm" variant="ghost" onClick={() => show(s.lat, s.lng)}>
-          <Globe2 size={15} /> Show on globe
+          <Globe2 size={15} /> Show on map
         </Button>
       </div>
       <p className="mt-2 text-xs text-muted">Source URL is a reserved example.org placeholder because this signal is fictional.</p>
