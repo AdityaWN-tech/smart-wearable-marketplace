@@ -143,17 +143,34 @@ export const FlatMap = forwardRef<MapHandle, Props>(function FlatMap({ width, he
     return () => el.removeEventListener("wheel", onWheel);
   }, [zoomAt]);
 
-  // Screen-space clustering at the current zoom.
-  const clusters = useMemo(() => {
-    const out: { id: string; x: number; y: number; items: Marker[] }[] = [];
+  // Every selected marker is drawn (no clustering). Markers that would overlap on
+  // screen are fanned out in rings around their shared spot, with a leader line.
+  const pins = useMemo(() => {
+    const groups: { x: number; y: number; items: Marker[] }[] = [];
     for (const m of markers) {
       const p = projection([m.lng, m.lat]);
       if (!p) continue;
-      const hit = out.find((c) => Math.hypot(c.x - p[0], c.y - p[1]) * view.k < 20);
+      const hit = groups.find((g) => Math.hypot(g.x - p[0], g.y - p[1]) * view.k < 16);
       if (hit) hit.items.push(m);
-      else out.push({ id: m.id, x: p[0], y: p[1], items: [m] });
+      else groups.push({ x: p[0], y: p[1], items: [m] });
     }
-    return out;
+    return groups.flatMap((g) => {
+      if (g.items.length === 1) return [{ m: g.items[0], x: g.x, y: g.y, ax: g.x, ay: g.y }];
+      const out: { m: Marker; x: number; y: number; ax: number; ay: number }[] = [];
+      let ring = 0;
+      let i = 0;
+      while (i < g.items.length) {
+        const cap = 6 * (ring + 1); // ring n holds 6(n+1) pins
+        const n = Math.min(cap, g.items.length - i);
+        const radius = (16 + ring * 15) / view.k; // screen px → map units
+        for (let j = 0; j < n; j++, i++) {
+          const angle = (2 * Math.PI * j) / n - Math.PI / 2 + ring * 0.4;
+          out.push({ m: g.items[i], x: g.x + radius * Math.cos(angle), y: g.y + radius * Math.sin(angle), ax: g.x, ay: g.y });
+        }
+        ring++;
+      }
+      return out;
+    });
   }, [markers, projection, view.k]);
 
   const arcPaths = useMemo(
@@ -206,27 +223,32 @@ export const FlatMap = forwardRef<MapHandle, Props>(function FlatMap({ width, he
             <title>{a.label}</title>
           </path>
         ))}
-        {clusters.map((c) => {
-          const single = c.items.length === 1;
-          const m = c.items[0];
+        {pins.map(({ m, x, y, ax, ay }) =>
+          x !== ax || y !== ay ? (
+            <g key={`lead-${m.id}`} pointerEvents="none">
+              <line x1={ax} y1={ay} x2={x} y2={y} stroke="#334155" strokeOpacity={0.6} strokeWidth={1 / k} />
+              <circle cx={ax} cy={ay} r={2.5 / k} fill="#334155" />
+            </g>
+          ) : null,
+        )}
+        {pins.map(({ m, x, y }) => {
           const layer = LAYER_BY_ID[m.layer];
-          const selected = c.items.some((i) => i.id === selectedId);
-          const r = (single ? 8 : 11) / k;
+          const r = 7 / k;
           return (
             <g
-              key={c.id}
+              key={m.id}
               role="button"
               tabIndex={-1} // keyboard users use the accessible marker list instead
-              aria-label={single ? `${m.name} — ${layer.label}` : `${c.items.length} locations — zoom in`}
+              aria-label={`${m.name} — ${layer.label}`}
               className="cursor-pointer"
               onPointerDown={(e) => e.stopPropagation()}
-              onClick={() => (single ? onSelect(m) : zoomAt(2.2, view.x + c.x * k, view.y + c.y * k))}
+              onClick={() => onSelect(m)}
             >
-              <title>{single ? `${m.name}\n${m.subtitle}` : `${c.items.length} locations — click to zoom in`}</title>
-              {selected && <circle cx={c.x} cy={c.y} r={r * 1.7} fill="none" stroke="#168DE2" strokeWidth={2 / k} />}
-              <circle cx={c.x} cy={c.y} r={r} fill={single ? layer.color : "#145A9C"} stroke="#fff" strokeWidth={2 / k} />
-              <text x={c.x} y={c.y} fontSize={(single ? 9 : 10) / k} fill="#fff" fontWeight={700} textAnchor="middle" dominantBaseline="central" pointerEvents="none">
-                {single ? layer.glyph : c.items.length}
+              <title>{`${m.name}\n${m.subtitle}`}</title>
+              {m.id === selectedId && <circle cx={x} cy={y} r={r * 1.7} fill="none" stroke="#168DE2" strokeWidth={2 / k} />}
+              <circle cx={x} cy={y} r={r} fill={layer.color} stroke="#fff" strokeWidth={1.5 / k} />
+              <text x={x} y={y} fontSize={8 / k} fill="#fff" fontWeight={700} textAnchor="middle" dominantBaseline="central" pointerEvents="none">
+                {layer.glyph}
               </text>
             </g>
           );
