@@ -27,8 +27,8 @@ export const TILES: TileDef[] = [
     pick: (d) => d.signals.filter((s) => s.publishedAt > d.lastVisit && d.watchlist.includes(s.companyId)),
   },
   {
-    id: "ai-brief", title: "AI Wearable Market Brief (Cited)", icon: "sparkles", color: "#168DE2", kind: "brief",
-    description: "Key developments with source links, dates and confidence labels. Deterministic demo brief — no AI service configured.",
+    id: "ai-brief", title: "Wearable Market Brief (Cited)", icon: "sparkles", color: "#168DE2", kind: "brief",
+    description: "Key developments with source links, dates and confidence labels. Template brief generated from the demo records — no AI is used.",
   },
   {
     id: "news", title: "Wearable Technology News", icon: "newspaper", color: "#3B6FD8", kind: "signals",

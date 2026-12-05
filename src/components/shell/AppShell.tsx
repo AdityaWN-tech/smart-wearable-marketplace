@@ -131,22 +131,6 @@ function NavLinks({ className, compact }: { className?: string; compact?: boolea
   );
 }
 
-function UtcClock() {
-  const [now, setNow] = useState<Date | null>(null);
-  useEffect(() => {
-    const tick = () => setNow(new Date());
-    tick();
-    const t = setInterval(tick, 1000);
-    return () => clearInterval(t);
-  }, []);
-  if (!now) return null;
-  return (
-    <time dateTime={now.toISOString()} title={now.toUTCString()} className="whitespace-nowrap font-mono tabular-nums text-ink/80">
-      {now.toUTCString().slice(0, 25)} UTC
-    </time>
-  );
-}
-
 // Thin context strip under the header (computed from the dataset).
 function StatusStrip() {
   const stats = useMemo(() => {
@@ -173,8 +157,7 @@ function StatusStrip() {
             most active: <strong className="text-ink">{COMPANY_BY_ID[stats.top[0]].name}</strong> ({stats.top[1]})
           </span>
         )}
-        <span className="ml-auto">demo dataset · snapshot {new Date(DATASET_AS_OF).toUTCString().slice(5, 16)}</span>
-        <UtcClock />
+        <span className="ml-auto">demo dataset · all times relative to snapshot {new Date(DATASET_AS_OF).toUTCString().slice(5, 22)} UTC</span>
       </p>
     </div>
   );

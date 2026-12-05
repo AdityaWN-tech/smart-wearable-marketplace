@@ -60,7 +60,7 @@ type Cluster = { id: string; lat: number; lng: number; items: Marker[] };
 
 function clusterMarkers(markers: Marker[], altitude: number): Cluster[] {
   // Greedy angular clustering; cell size shrinks as the camera zooms in.
-  const cell = altitude < 0.2 ? 0 : Math.min(12, altitude * 3.2);
+  const cell = altitude < 0.2 ? 0 : Math.min(16, altitude * 5); // wide enough that badges in Europe/East Asia don't overlap
   const out: Cluster[] = [];
   for (const m of markers) {
     const hit = cell
@@ -443,7 +443,7 @@ export const GlobeCanvas = forwardRef<GlobeHandle, Props>(function GlobeCanvas(
       arcsData={showArcs ? arcs : []}
       arcColor={() => ["rgba(67,197,232,0.85)", "rgba(22,141,226,0.85)"]}
       arcStroke={0.45}
-      arcAltitudeAutoScale={0.35}
+      arcAltitudeAutoScale={0.12} // low arcs stay near the surface instead of looping into space
       arcDashLength={0.5}
       arcDashGap={0.25}
       arcDashAnimateTime={reducedMotion ? 0 : 3200}

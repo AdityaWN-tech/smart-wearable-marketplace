@@ -589,7 +589,7 @@ const META: Record<WidgetId, { title: string; icon: ReactNode; info: string }> =
   index: {
     title: "Wearable Stocks",
     icon: <TrendingUp size={18} />,
-    info: "Live quotes for publicly listed companies with wearable product lines, fetched server-side from Finnhub and refreshed about every minute. The mini sparkline only covers price points seen since you opened this page. Prices may be delayed; not investment advice.",
+    info: "REAL market data (unlike the rest of the dashboard, which is fictional demo data). Live quotes for publicly listed companies with wearable product lines, fetched server-side from Finnhub and refreshed about every minute. The mini sparkline only covers price points seen since you opened this page. Prices may be delayed; not investment advice.",
   },
   activity: {
     title: "Signal Activity",
@@ -622,8 +622,8 @@ export function InsightWidgets() {
   const ids: WidgetId[] = ["index", "activity", "calendar"];
   const visible = ids.filter((id) => !closed.includes(id));
   const badge: Record<WidgetId, ReactNode> = {
-    index: <LiveBadge label="Finnhub" />,
-    activity: <LiveBadge label="from dataset" />,
+    index: <LiveBadge label="Real data · Finnhub" />,
+    activity: <DemoBadge className="!px-1.5 !py-0 !text-[10px]" />,
     calendar: <DemoBadge className="!px-1.5 !py-0 !text-[10px]" />,
   };
   const body = (id: WidgetId) =>

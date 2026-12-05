@@ -121,7 +121,7 @@ export function GlobeCard() {
   const reducedMotion = useReducedMotion();
   // Static by default (explicit opt-in via the play button or Settings).
   const autoRotate = autoRotatePref ?? false;
-  const [horizon, setHorizon] = useState(true);
+  const [horizon, setHorizon] = useState(false);
 
   const [expanded, setExpanded] = useState(false);
   const [ready, setReady] = useState(false);
