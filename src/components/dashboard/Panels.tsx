@@ -140,9 +140,10 @@ export function MinimisedDock() {
   const docked = panels.filter((p) => !open.includes(p.id));
   return (
     <div className="no-print sticky bottom-0 z-30 -mx-3 mt-6 border-t border-line bg-white/95 px-3 py-2 shadow-[0_-6px_20px_rgba(20,90,156,0.06)] backdrop-blur sm:-mx-5 sm:px-5">
-      <div className="flex items-center gap-2">
-        <span className="shrink-0 text-xs font-medium text-muted">Minimised:</span>
-        <ul className="scrollbar-thin flex min-w-0 flex-1 gap-1.5 overflow-x-auto py-0.5" aria-label="Minimised panels">
+      <div className="flex items-start gap-2">
+        <span className="shrink-0 py-1.5 text-xs font-medium text-muted">Minimised:</span>
+        {/* Wrap onto new rows so no chip is cut off; cap at ~2 rows and scroll vertically beyond that. */}
+        <ul className="scrollbar-thin flex max-h-[4.75rem] min-w-0 flex-1 flex-wrap gap-1.5 overflow-y-auto py-0.5" aria-label="Minimised panels">
           {docked.map((p) => (
             <li key={p.id} className="shrink-0">
               <DockChip p={p} onOpen={() => togglePanel(p.id)} />
