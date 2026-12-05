@@ -1,33 +1,65 @@
 "use client";
 
-// Flat choropleth world map (SVG) for the "Global situation" panel: countries
-// shaded Low / Medium / High by the number of signals in the current filters.
+// Flat choropleth world map (SVG) for the "Global situation" panel: whole regions
+// shaded Low / Medium / High by how their signal counts rank against each other.
 import { geoMercator, geoPath } from "d3-geo";
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { feature } from "topojson-client";
 import type { GeometryCollection, Topology } from "topojson-specification";
 import countriesTopo from "world-atlas/countries-110m.json";
 import type { Arc, Marker } from "@/lib/selectors";
-import { LAYER_BY_ID } from "@/lib/taxonomy";
+import { LAYER_BY_ID, REGION_LABELS } from "@/lib/taxonomy";
+import type { RegionId } from "@/lib/types";
 
 // Shades follow a single-hue blue scale; "none" is a neutral grey so empty ≠ low.
 export const SHADES = [
-  { id: "none", label: "No signals", fill: "#E3E8EE", min: 0 },
-  { id: "low", label: "Low (1)", fill: "#CDEFFA", min: 1 },
-  { id: "medium", label: "Medium (2–3)", fill: "#1A9DE0", min: 2 },
-  { id: "high", label: "High (4+)", fill: "#0B2E73", min: 4 },
+  { id: "none", label: "No signals", fill: "#E3E8EE" },
+  { id: "low", label: "Low", fill: "#CDEFFA" },
+  { id: "medium", label: "Medium", fill: "#1A9DE0" },
+  { id: "high", label: "High", fill: "#0B2E73" },
 ] as const;
-const shadeFor = (n: number) => [...SHADES].reverse().find((sh) => n >= sh.min)!.fill;
-// Atlas names that differ from the names used in our data.
-const ATLAS_ALIAS: Record<string, string> = { "United States of America": "United States" };
+type Shade = (typeof SHADES)[number];
+
+// Map-atlas country → our region (same grouping the dataset uses, e.g. Mexico is
+// Latin America). Countries not listed are Middle East & Africa.
+const REGION_COUNTRIES: Partial<Record<RegionId, string[]>> = {
+  "north-america": ["United States of America", "Canada", "Greenland", "Bahamas"],
+  "latin-america": ["Mexico", "Belize", "Guatemala", "Honduras", "El Salvador", "Nicaragua", "Costa Rica", "Panama", "Cuba", "Jamaica", "Haiti", "Dominican Rep.", "Puerto Rico", "Trinidad and Tobago", "Colombia", "Venezuela", "Guyana", "Suriname", "Ecuador", "Peru", "Bolivia", "Brazil", "Paraguay", "Chile", "Argentina", "Uruguay", "Falkland Is."],
+  europe: ["Iceland", "Ireland", "United Kingdom", "Portugal", "Spain", "France", "Belgium", "Netherlands", "Luxembourg", "Germany", "Switzerland", "Austria", "Italy", "Denmark", "Norway", "Sweden", "Finland", "Estonia", "Latvia", "Lithuania", "Poland", "Czechia", "Slovakia", "Hungary", "Slovenia", "Croatia", "Bosnia and Herz.", "Serbia", "Montenegro", "Kosovo", "Albania", "Macedonia", "Greece", "Bulgaria", "Romania", "Moldova", "Ukraine", "Belarus", "Russia", "Cyprus", "N. Cyprus"],
+  "south-asia": ["India", "Pakistan", "Bangladesh", "Nepal", "Bhutan", "Sri Lanka", "Afghanistan", "Kazakhstan", "Uzbekistan", "Turkmenistan", "Kyrgyzstan", "Tajikistan"],
+  "east-asia": ["China", "Mongolia", "North Korea", "South Korea", "Japan", "Taiwan"],
+  "southeast-asia": ["Myanmar", "Thailand", "Laos", "Cambodia", "Vietnam", "Malaysia", "Indonesia", "Philippines", "Brunei", "Timor-Leste"],
+  oceania: ["Australia", "New Zealand", "Papua New Guinea", "Fiji", "Solomon Is.", "Vanuatu", "New Caledonia"],
+};
+const REGION_OF: Record<string, RegionId> = Object.fromEntries(
+  Object.entries(REGION_COUNTRIES).flatMap(([r, names]) => names.map((n) => [n, r as RegionId])),
+);
 
 const topo = countriesTopo as unknown as Topology<{ countries: GeometryCollection }>;
 const COUNTRIES = (feature(topo, topo.objects.countries) as unknown as GeoJSON.FeatureCollection).features
   .map((f) => {
-    const raw = (f.properties as { name: string }).name;
-    return { f, name: ATLAS_ALIAS[raw] ?? raw };
+    const name = (f.properties as { name: string }).name;
+    return { f, name, region: REGION_OF[name] ?? ("middle-east-africa" as RegionId) };
   })
-  .filter((c) => c.name !== "Antarctica");
+  .filter((c) => c.name !== "Antarctica" && c.name !== "Fr. S. Antarctic Lands");
+// Guard against typos in the table above (a misspelt name would silently fall into MEA).
+if (process.env.NODE_ENV !== "production") {
+  const atlas = new Set(COUNTRIES.map((c) => c.name));
+  const unknown = Object.keys(REGION_OF).filter((n) => !atlas.has(n));
+  if (unknown.length) console.warn("FlatMap: region table names not in atlas:", unknown);
+}
+
+/** Ranks regions that have signals into thirds: bottom = Low, middle = Medium, top = High. */
+export function regionShades(counts: Partial<Record<RegionId, number>>): Record<RegionId, Shade> {
+  const ranked = Object.values(counts).filter((n): n is number => !!n).sort((a, b) => a - b);
+  const out = {} as Record<RegionId, Shade>;
+  for (const r of Object.keys(REGION_LABELS) as RegionId[]) {
+    const n = counts[r] ?? 0;
+    const pos = ranked.indexOf(n) / ranked.length; // first index, so ties share a shade
+    out[r] = !n ? SHADES[0] : pos < 1 / 3 ? SHADES[1] : pos < 2 / 3 ? SHADES[2] : SHADES[3];
+  }
+  return out;
+}
 
 export interface MapHandle {
   zoomBy: (factor: number) => void; // factor < 1 zooms in
@@ -44,7 +76,7 @@ interface Props {
   height: number;
   padLeft: number; // room taken by the control column on wide screens
   markers: Marker[];
-  countryCounts: Record<string, number>;
+  regionCounts: Partial<Record<RegionId, number>>;
   arcs: Arc[];
   showArcs: boolean;
   selectedId: string | null;
@@ -54,14 +86,15 @@ interface Props {
 
 type View = { k: number; x: number; y: number };
 
-export const FlatMap = forwardRef<MapHandle, Props>(function FlatMap({ width, height, padLeft, markers, countryCounts, arcs, showArcs, selectedId, reducedMotion, onSelect }, ref) {
+export const FlatMap = forwardRef<MapHandle, Props>(function FlatMap({ width, height, padLeft, markers, regionCounts, arcs, showArcs, selectedId, reducedMotion, onSelect }, ref) {
   const projection = useMemo(
     () => geoMercator().fitExtent([[padLeft + 8, 8], [width - 64, height - 8]], { type: "FeatureCollection", features: COUNTRIES.map((c) => c.f) }),
     [width, height, padLeft],
   );
   const path = useMemo(() => geoPath(projection), [projection]);
 
-  const shapes = useMemo(() => COUNTRIES.map(({ f, name }) => ({ d: path(f) ?? "", name })), [path]);
+  const shapes = useMemo(() => COUNTRIES.map(({ f, name, region }) => ({ d: path(f) ?? "", name, region })), [path]);
+  const shades = useMemo(() => regionShades(regionCounts), [regionCounts]);
 
   const [view, setView] = useState<View>({ k: 1, x: 0, y: 0 });
   const [dragging, setDragging] = useState(false);
@@ -160,10 +193,11 @@ export const FlatMap = forwardRef<MapHandle, Props>(function FlatMap({ width, he
     >
       <g style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${k})`, transformOrigin: "0 0", transition: dragging || reducedMotion ? "none" : "transform 450ms ease" }}>
         {shapes.map((s) => {
-          const n = countryCounts[s.name] ?? 0;
+          const n = regionCounts[s.region] ?? 0;
+          const shade = shades[s.region];
           return (
-            <path key={s.name} d={s.d} fill={shadeFor(n)} stroke="#ffffff" strokeWidth={0.6 / k} strokeLinejoin="round">
-              <title>{`${s.name}: ${n} signal${n === 1 ? "" : "s"}`}</title>
+            <path key={s.name} d={s.d} fill={shade.fill} stroke="#ffffff" strokeWidth={0.6 / k} strokeLinejoin="round">
+              <title>{`${s.name} — ${REGION_LABELS[s.region]}: ${n} signal${n === 1 ? "" : "s"} (${shade.label})`}</title>
             </path>
           );
         })}

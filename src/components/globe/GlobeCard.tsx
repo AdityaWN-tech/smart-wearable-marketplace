@@ -76,9 +76,9 @@ export function TimePills({ value, onChange }: { value: Filters["timeWindow"]; o
 
 export function GlobeCard() {
   const { markers, arcs, layerCounts, companies, signals } = useFiltered();
-  const countryCounts = useMemo(() => {
-    const out: Record<string, number> = {};
-    for (const s of signals) out[s.country] = (out[s.country] ?? 0) + 1;
+  const regionCounts = useMemo(() => {
+    const out: Partial<Record<RegionId, number>> = {};
+    for (const s of signals) out[s.region] = (out[s.region] ?? 0) + 1;
     return out;
   }, [signals]);
   const filters = useStore((s) => s.filters);
@@ -218,7 +218,7 @@ export function GlobeCard() {
                 height={size.h}
                 padLeft={size.w > 760 ? 265 : 0}
                 markers={markers}
-                countryCounts={countryCounts}
+                regionCounts={regionCounts}
                 arcs={arcs}
                 showArcs={showArcs}
                 selectedId={selectedMarkerId}
@@ -317,7 +317,7 @@ export function GlobeCard() {
         {/* Legend */}
         <div className="pointer-events-none absolute bottom-3 left-1/2 z-10 hidden -translate-x-1/2 sm:block">
           <div className="flex items-center gap-3 whitespace-nowrap rounded-xl border border-line bg-white/90 px-3 py-1.5 text-xs text-ink shadow-sm">
-            <span className="font-medium">Signals by country ({TIME_WINDOWS.find((t) => t.id === filters.timeWindow)?.short})</span>
+            <span className="font-medium">Signals by region ({TIME_WINDOWS.find((t) => t.id === filters.timeWindow)?.short})</span>
             {SHADES.map((sh) => (
               <span key={sh.id} className="flex items-center gap-1">
                 <span className="h-3 w-3 rounded-sm border border-line" style={{ background: sh.fill }} aria-hidden />
