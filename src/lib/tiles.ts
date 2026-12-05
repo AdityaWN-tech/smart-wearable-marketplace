@@ -14,7 +14,7 @@ export interface TileDef {
   description: string;
   icon: string; // lucide icon name key in TileIcon map
   color: string;
-  kind: "signals" | "brief" | "pricing" | "forecast";
+  kind: "signals" | "brief";
   pick?: (d: TileData) => Signal[];
 }
 
@@ -28,7 +28,7 @@ export const TILES: TileDef[] = [
   },
   {
     id: "ai-brief", title: "Wearable Market Brief (Cited)", icon: "sparkles", color: "#168DE2", kind: "brief",
-    description: "Key developments with source links, dates and confidence labels. Template brief generated from the demo records — no AI is used.",
+    description: "Key developments with source links, dates and confidence labels. Template brief built from the live news in view — no AI is used.",
   },
   {
     id: "news", title: "Wearable Technology News", icon: "newspaper", color: "#3B6FD8", kind: "signals",
@@ -76,17 +76,9 @@ export const TILES: TileDef[] = [
     pick: byCat("supply"),
   },
   {
-    id: "pricing", title: "Pricing & Product Comparison", icon: "scale", color: "#7A5AF8", kind: "pricing",
-    description: "Compare features and illustrative list prices from the demo catalogue.",
-  },
-  {
     id: "competitor", title: "Competitor & Company Intelligence", icon: "users", color: "#9B4DCA", kind: "signals",
     description: "Competitor launches, partnerships, hiring, product changes and market entry.",
     pick: (d) => d.signals.filter((s) => d.companies.find((c) => c.id === s.companyId)?.roles.includes("brand") && ["corporate", "product-lifecycle", "talent", "market"].includes(s.category)),
-  },
-  {
-    id: "forecast", title: "Trends & Forecasts", icon: "trend", color: "#145A9C", kind: "forecast",
-    description: "Illustrative index ranges by category with horizon and stated limitations.",
   },
   {
     id: "hiring", title: "Hiring & Capability Signals", icon: "briefcase", color: "#7A5AF8", kind: "signals",

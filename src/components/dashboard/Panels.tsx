@@ -6,7 +6,7 @@ import { Briefcase, ChevronUp, Info, Maximize2, Minus, PencilRuler, Radio, type 
 import Link from "next/link";
 import { type ReactNode, useMemo, useState } from "react";
 import { buildBrief } from "@/lib/brief";
-import { FORECASTS, relativeTime } from "@/lib/data";
+import { relativeTime } from "@/lib/data";
 import { useFiltered } from "@/lib/selectors";
 import { useStore } from "@/lib/store";
 import { TILES, type TileDef } from "@/lib/tiles";
@@ -58,16 +58,14 @@ function SignalBadgeFor({ tile }: { tile: TileDef }) {
 }
 
 function PanelBadge({ p }: { p: PanelDef }) {
-  const { signals, products, opps } = useFiltered();
+  const { signals, opps } = useFiltered();
   const notes = useStore((s) => s.whiteboard.length);
   if (p.id === "signals") return signals.length ? <span className="tabular-nums">{shortAge(signals[0].publishedAt)}</span> : <span>0</span>;
   if (p.id === "pipeline") return <span className="tabular-nums">{opps.length}</span>;
   if (p.id === "whiteboard") return <span className="tabular-nums" title={`${notes} whiteboard items`}>{notes}</span>;
   const t = p.tile!;
   if (t.kind === "signals") return <SignalBadgeFor tile={t} />;
-  if (t.kind === "brief") return <span className="tabular-nums">{buildBrief(signals).reduce((n, s) => n + s.lines.length, 0)}</span>;
-  if (t.kind === "pricing") return <span className="tabular-nums">{products.filter((x) => x.price).length}</span>;
-  return <span className="tabular-nums">{Object.keys(FORECASTS).length}</span>;
+  return <span className="tabular-nums">{buildBrief(signals).reduce((n, s) => n + s.lines.length, 0)}</span>;
 }
 
 function PanelBody({ p }: { p: PanelDef }) {

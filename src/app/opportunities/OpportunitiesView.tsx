@@ -5,29 +5,30 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useMemo } from "react";
 import { FilterBar } from "@/components/FilterBar";
 import { SignalItem } from "@/components/SignalItem";
-import { Button, DemoBadge, Empty, PageHeader, inputCls } from "@/components/ui";
+import { Button, Empty, PageHeader, inputCls } from "@/components/ui";
 import { COMPANIES, COMPANY_BY_ID } from "@/lib/data";
 import { findMatches } from "@/lib/matching";
-import { useFiltered } from "@/lib/selectors";
+import { useFiltered, useSignals } from "@/lib/selectors";
 import { useStore } from "@/lib/store";
 import { ROLE_LABELS } from "@/lib/taxonomy";
 
 export function OpportunitiesView() {
   const params = useSearchParams();
   const router = useRouter();
-  const forId = params.get("for") && COMPANY_BY_ID[params.get("for")!] ? params.get("for")! : "aurelia";
+  const forId = params.get("for") && COMPANY_BY_ID[params.get("for")!] ? params.get("for")! : "garmin";
   const me = COMPANY_BY_ID[forId];
   const { companies, signals } = useFiltered();
   const allowed = useMemo(() => new Set(companies.map((c) => c.id)), [companies]);
-  const matches = useMemo(() => findMatches(me).filter((m) => allowed.has(m.company.id)), [me, allowed]);
+  const allSignals = useSignals();
+  const matches = useMemo(() => findMatches(me, allSignals).filter((m) => allowed.has(m.company.id)), [me, allSignals, allowed]);
   const select = useStore((s) => s.select);
   const addOpportunity = useStore((s) => s.addOpportunity);
   const addWb = useStore((s) => s.addWhiteboardItem);
-  const demand = signals.filter((s) => s.category === "procurement" || (s.category === "market" && /demand|deployment|programme|expansion/i.test(s.subtype)));
+  const demand = signals.filter((s) => s.category === "procurement" || (["market", "money"].includes(s.category) && /\b(demand|orders?|sales|adoption|growth|expan\w*)\b/i.test(s.title)));
 
   return (
     <div>
-      <PageHeader title="Opportunities" subtitle="Supplier / buyer matching with explained reasons, plus open demand signals." actions={<DemoBadge label="Heuristic on demo profiles" />} />
+      <PageHeader title="Opportunities" subtitle="Supplier / buyer matching with explained reasons, plus open demand signals." actions={<span className="text-sm text-muted">Heuristic on public product categories</span>} />
       <FilterBar />
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_380px]">
         <section className="card p-4 sm:p-5" aria-labelledby="match-title">

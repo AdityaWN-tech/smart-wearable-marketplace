@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { Button, PageHeader } from "@/components/ui";
-import { DATASET_AS_OF, SOURCES } from "@/lib/data";
+import { SOURCES } from "@/lib/data";
 import { useStore } from "@/lib/store";
 import { TILES } from "@/lib/tiles";
 
@@ -39,7 +39,7 @@ export function SettingsView() {
         <section className="card p-5">
           <h2 className="mb-2 text-lg font-semibold">Data</h2>
           <p className="text-[15px]">
-            Demo dataset snapshot: <strong>{DATASET_AS_OF.slice(0, 10)}</strong>. {SOURCES.filter((s) => s.demo).length} demo sources active, {SOURCES.filter((s) => !s.demo).length} real sources proposed (not connected).
+            News and stock quotes are live from Finnhub. {SOURCES.filter((s) => s.status === "active").length} sources active, {SOURCES.filter((s) => s.status === "proposed").length} more proposed (not connected yet).
           </p>
           <p className="mt-1 text-sm text-muted">Workspace data (views, pipeline, whiteboard, reports, watchlist) is stored only in this browser’s local storage. {customViews.length} custom views saved.</p>
           <Link href="/market-intelligence?tab=sources" className="mt-2 inline-block font-medium text-primary-deep hover:underline">
@@ -48,9 +48,9 @@ export function SettingsView() {
         </section>
         <section className="card border-rose-200 p-5">
           <h2 className="mb-2 text-lg font-semibold">Reset</h2>
-          <p className="mb-3 text-sm text-muted">Restore the demo workspace defaults in this browser.</p>
-          <Button variant="danger" onClick={() => confirm("Reset the demo workspace?") && resetDemo()}>
-            Reset demo workspace
+          <p className="mb-3 text-sm text-muted">Clear your saved views, pipeline, whiteboard and reports in this browser.</p>
+          <Button variant="danger" onClick={() => confirm("Reset the workspace? This clears your local pipeline, whiteboard, views and reports.") && resetDemo()}>
+            Reset workspace
           </Button>
         </section>
       </div>

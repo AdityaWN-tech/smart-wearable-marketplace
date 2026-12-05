@@ -106,9 +106,9 @@ export const LAYERS: LayerMeta[] = [
   { id: "rnd", label: "R&D / innovation centres", color: "#E08A00", glyph: "R", description: "Research labs and innovation centres" },
   { id: "buyers", label: "Major buyers / retailers", color: "#16A879", glyph: "$", description: "Retailers, distributors, enterprise & healthcare buyers" },
   { id: "facilities", label: "Production facilities", color: "#145A9C", glyph: "F", description: "Assembly and production plants" },
-  { id: "hotspots", label: "Demand hotspots", color: "#E5487A", glyph: "D", description: "Regions with demand signals in the time window" },
+  { id: "hotspots", label: "Product launches", color: "#E5487A", glyph: "L", description: "Launch news in the time window, pinned at the company HQ" },
   { id: "logistics", label: "Distribution / logistics", color: "#7A8CA3", glyph: "L", description: "Distribution centres (where data exists)" },
-  { id: "risk", label: "Supply-chain risk indicators", color: "#D64545", glyph: "!", description: "Supply signals flagged as risk in the time window" },
+  { id: "risk", label: "Risk news (supply, recalls, legal)", color: "#D64545", glyph: "!", description: "Supply, recall, tariff or legal news in the time window, pinned at the company HQ" },
 ];
 
 export const LAYER_BY_ID = Object.fromEntries(LAYERS.map((l) => [l.id, l])) as Record<MapLayer, LayerMeta>;

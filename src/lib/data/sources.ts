@@ -1,47 +1,32 @@
 import type { Source } from "../types";
 
-// Source register. Entries with demo: true are FICTIONAL placeholder publishers
-// (reserved example.org domains) that back the demo signals. Entries with
-// demo: false are real public sources PROPOSED for future integration; none are
-// connected yet, so nothing in the app is retrieved from them.
+// Source register: what the site reads today (active) and public sources that
+// could be added later (proposed, not connected).
 export const SOURCES: Source[] = [
   {
-    id: "demo-newsroom", name: "Demo Company Newsrooms", url: "https://newsroom.example.org", type: "Company newsroom (demo)",
-    coverage: "Global", categories: "All", fields: "Headline, date, company, product", access: "manual-entry",
-    licence: "Demo content authored for this prototype", frequency: "Static demo snapshot", lastRetrieved: "2026-11-20T09:00:00Z",
-    tier: "B", notes: "Fictional sample press releases for fictional companies.", status: "active", demo: true,
+    id: "finnhub-news", name: "Finnhub — company news", url: "https://finnhub.io/docs/api/company-news", type: "Official API (news aggregator)",
+    coverage: "News on the 16 listed wearable companies, last 14 days", categories: "All", fields: "Headline, summary, outlet, URL, time", access: "official-api",
+    licence: "Finnhub terms of use; links go to the original publisher", frequency: "About every 10 minutes",
+    tier: "B", notes: "Live. Relevance, category and confidence are assigned automatically from the headline and outlet.", status: "active", demo: false,
   },
   {
-    id: "demo-tradepress", name: "Demo Wearables Trade Press", url: "https://tradepress.example.org", type: "News feed (demo)",
-    coverage: "Global", categories: "All", fields: "Headline, summary link, date", access: "manual-entry",
-    licence: "Demo content authored for this prototype", frequency: "Static demo snapshot", lastRetrieved: "2026-11-20T09:00:00Z",
-    tier: "C", notes: "Fictional trade-press items; treat as unverified unless corroborated.", status: "active", demo: true,
+    id: "finnhub-quotes", name: "Finnhub — stock quotes", url: "https://finnhub.io/docs/api/quote", type: "Official API",
+    coverage: "16 listed wearable companies", categories: "Market data", fields: "Price, change, day range", access: "official-api",
+    licence: "Finnhub terms of use; may be delayed, not investment advice", frequency: "About every minute",
+    tier: "A", notes: "Live.", status: "active", demo: false,
   },
   {
-    id: "demo-procurement", name: "Demo Procurement Portal", url: "https://tenders.example.org", type: "Procurement portal (demo)",
-    coverage: "Global", categories: "Enterprise, healthcare, safety", fields: "Tender id, buyer, deadline, lots", access: "manual-entry",
-    licence: "Demo content authored for this prototype", frequency: "Static demo snapshot", lastRetrieved: "2026-11-20T09:00:00Z",
-    tier: "A", notes: "Fictional tender notices.", status: "active", demo: true,
+    id: "company-sites", name: "Company websites and investor pages", url: "https://www.apple.com", type: "Company publications",
+    coverage: "Companies and product lines on this site", categories: "Companies, products", fields: "HQ city, product lines, supplier announcements", access: "manual-entry",
+    licence: "Public information; facts recorded, no content copied", frequency: "Reviewed manually (last 5 Dec 2026)",
+    tier: "A", notes: "Model numbers, prices and release dates are not tracked.", status: "active", demo: false,
   },
   {
-    id: "demo-regulator", name: "Demo Regulator Bulletin", url: "https://regulator.example.org", type: "Regulator (demo)",
-    coverage: "Global", categories: "Health, radio, battery, privacy", fields: "Notice, effective date", access: "manual-entry",
-    licence: "Demo content authored for this prototype", frequency: "Static demo snapshot", lastRetrieved: "2026-11-20T09:00:00Z",
-    tier: "A", notes: "Fictional regulatory notices — not real regulations.", status: "active", demo: true,
+    id: "event-organisers", name: "Event organisers and EUR-Lex", url: "https://eur-lex.europa.eu/", type: "Official listings",
+    coverage: "Trade shows and compliance dates in the calendar", categories: "Events, regulation", fields: "Dates, location", access: "manual-entry",
+    licence: "Public information", frequency: "Checked manually (last 5 Dec 2026)",
+    tier: "A", notes: "Each calendar entry links to its own source.", status: "active", demo: false,
   },
-  {
-    id: "demo-jobs", name: "Demo Job Board", url: "https://jobs.example.org", type: "Job board (demo)",
-    coverage: "Global", categories: "All", fields: "Role, location, count", access: "manual-entry",
-    licence: "Demo content authored for this prototype", frequency: "Static demo snapshot", lastRetrieved: "2026-11-20T09:00:00Z",
-    tier: "C", notes: "Fictional hiring signals.", status: "active", demo: true,
-  },
-  {
-    id: "demo-catalogue", name: "Demo Product Catalogue", url: "https://catalogue.example.org", type: "Product catalogue (demo)",
-    coverage: "Global", categories: "All", fields: "Product, specs, list price", access: "manual-entry",
-    licence: "Demo content authored for this prototype", frequency: "Static demo snapshot", lastRetrieved: "2026-11-20T09:00:00Z",
-    tier: "B", notes: "Illustrative list prices for fictional products.", status: "active", demo: true,
-  },
-  // Real, proposed sources (not connected).
   {
     id: "fcc-ea", name: "FCC Equipment Authorization", url: "https://www.fcc.gov/oet/ea", type: "Regulator database",
     coverage: "United States", categories: "All radio-equipped wearables", fields: "Grantee code, FCC ID, grant date", access: "permitted-page",

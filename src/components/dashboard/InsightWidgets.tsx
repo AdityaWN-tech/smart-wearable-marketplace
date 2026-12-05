@@ -2,14 +2,13 @@
 
 import { CalendarDays, Info, Maximize2, Minimize2, Minus, Plus, Radio, TrendingUp, X } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { DATASET_AS_OF, SIGNALS } from "@/lib/data";
 import { CALENDAR_EVENTS, EVENT_TYPE_META, type CalendarEventType } from "@/lib/data/events";
-import { companyStageMap, matchSignal } from "@/lib/selectors";
+import { companyStageMap, matchSignal, useNow, useSignals } from "@/lib/selectors";
 import { useStore } from "@/lib/store";
 import { SIGNAL_CATEGORY_COLORS, SIGNAL_CATEGORY_LABELS } from "@/lib/taxonomy";
 import type { SignalCategory } from "@/lib/types";
 import { TICKER_GROUPS, TICKERS, type MarketSnapshot, type Quote, type TickerGroup } from "@/lib/market/tickers";
-import { DemoBadge, IconButton, Sparkline, cx } from "../ui";
+import { IconButton, Sparkline, cx } from "../ui";
 
 /* ------------------------------------------------------------------ */
 /* Shared helpers                                                      */
@@ -28,7 +27,6 @@ function useWidth<T extends HTMLElement>() {
   return [ref, w] as const;
 }
 
-const AS_OF = Date.parse(DATASET_AS_OF);
 const fmtDate = (ms: number, opts: Intl.DateTimeFormatOptions) => new Date(ms).toLocaleString("en-GB", { timeZone: "UTC", ...opts });
 
 /* ------------------------------------------------------------------ */
@@ -354,9 +352,11 @@ function LiveMarketWidget({ expanded }: { expanded: boolean }) {
 /* 2. Signal activity (computed from the dataset + current filters)    */
 /* ------------------------------------------------------------------ */
 
-const WEEKS = 12;
+const WEEKS = 14; // one bar per day: the live news feed covers the last 14 days
+const DAY = 86400_000;
 
 function SignalActivityWidget({ expanded }: { expanded: boolean }) {
+  const allSignals = useSignals();
   const filters = useStore((s) => s.filters);
   const opportunities = useStore((s) => s.opportunities);
   const stages = useStore((s) => s.stages);
@@ -365,19 +365,21 @@ function SignalActivityWidget({ expanded }: { expanded: boolean }) {
   const [hover, setHover] = useState<number | null>(null);
   const [focusCat, setFocusCat] = useState<SignalCategory | null>(null);
 
-  // Same filters as the rest of the dashboard, but always the last 12 weeks.
+  // Same filters as the rest of the dashboard, but always the last 14 days.
   const signals = useMemo(() => {
     const stageOf = companyStageMap(opportunities, stages.map((x) => x.id));
-    return SIGNALS.filter((s) => matchSignal(s, { ...filters, timeWindow: "all" }, stageOf));
-  }, [filters, opportunities, stages]);
+    return allSignals.filter((s) => matchSignal(s, { ...filters, timeWindow: "all" }, stageOf));
+  }, [allSignals, filters, opportunities, stages]);
 
+  const now = useNow();
   const { weeks, cats, maxTotal, topCountries } = useMemo(() => {
-    const weeks = Array.from({ length: WEEKS }, (_, i) => ({ start: AS_OF - (WEEKS - i) * 7 * 86400_000, counts: {} as Partial<Record<SignalCategory, number>>, total: 0 }));
+    const AS_OF = Math.ceil(now / DAY) * DAY; // end of today (UTC)
+    const weeks = Array.from({ length: WEEKS }, (_, i) => ({ start: AS_OF - (WEEKS - i) * DAY, counts: {} as Partial<Record<SignalCategory, number>>, total: 0 }));
     const catSet = new Set<SignalCategory>();
     const byCountry: Record<string, number> = {};
     for (const s of signals) {
       const age = AS_OF - Date.parse(s.publishedAt);
-      const idx = WEEKS - 1 - Math.floor(age / (7 * 86400_000));
+      const idx = WEEKS - 1 - Math.floor(age / DAY);
       if (idx < 0 || idx >= WEEKS) continue;
       weeks[idx].counts[s.category] = (weeks[idx].counts[s.category] ?? 0) + 1;
       weeks[idx].total++;
@@ -388,7 +390,7 @@ function SignalActivityWidget({ expanded }: { expanded: boolean }) {
       .sort((a, b) => b[1] - a[1])
       .slice(0, expanded ? 10 : 5);
     return { weeks, cats: [...catSet], maxTotal: Math.max(1, ...weeks.map((x) => x.total)), topCountries };
-  }, [signals, expanded]);
+  }, [signals, expanded, now]);
 
   const H = expanded ? 300 : 170;
   const pad = { l: 22, r: 4, t: 8, b: 20 };
@@ -402,11 +404,11 @@ function SignalActivityWidget({ expanded }: { expanded: boolean }) {
     <>
       <div className="flex items-baseline gap-2">
         <span className="text-2xl font-bold tabular-nums text-ink">{total}</span>
-        <span className="text-sm text-muted">signals in the last 12 weeks · current filters</span>
+        <span className="text-sm text-muted">news items in the last 14 days · current filters</span>
       </div>
       <div ref={ref} className="relative mt-2 w-full">
         {w > 0 && (
-          <svg width={W} height={H} role="img" aria-label={`Weekly signal counts for the last 12 weeks, ${total} total`} onMouseLeave={() => setHover(null)}>
+          <svg width={W} height={H} role="img" aria-label={`Daily news counts for the last 14 days, ${total} total`} onMouseLeave={() => setHover(null)}>
             {[0, 0.5, 1].map((f) => (
               <g key={f}>
                 <line x1={pad.l} x2={W - pad.r} y1={H - pad.b - f * (H - pad.t - pad.b)} y2={H - pad.b - f * (H - pad.t - pad.b)} stroke="var(--color-line)" strokeDasharray="3 4" />
@@ -438,7 +440,7 @@ function SignalActivityWidget({ expanded }: { expanded: boolean }) {
                       />
                     );
                   })}
-                  {(i % 3 === 2 || i === WEEKS - 1) && (
+                  {(i % 3 === 1 || i === WEEKS - 1) && (
                     <text x={pad.l + i * bw + bw / 2} y={H - 5} fontSize="11" textAnchor="middle" fill="var(--color-muted)">
                       {fmtDate(wk.start, { day: "numeric", month: "short" })}
                     </text>
@@ -450,7 +452,7 @@ function SignalActivityWidget({ expanded }: { expanded: boolean }) {
         )}
         {hw && hover !== null && (
           <div className="pointer-events-none absolute top-0 z-10 min-w-40 rounded-lg border border-line bg-white px-2 py-1.5 text-xs shadow-md" style={{ left: Math.min(pad.l + hover * bw, W - 170) }}>
-            <p className="font-semibold">Week of {fmtDate(hw.start, { day: "numeric", month: "short" })} · {hw.total}</p>
+            <p className="font-semibold">{fmtDate(hw.start, { weekday: "short", day: "numeric", month: "short" })} · {hw.total}</p>
             {Object.entries(hw.counts).map(([c, n]) => (
               <p key={c} className="flex items-center gap-1.5">
                 <span className="h-2 w-2 rounded-sm" style={{ background: SIGNAL_CATEGORY_COLORS[c as SignalCategory] }} aria-hidden />
@@ -502,13 +504,14 @@ function SignalActivityWidget({ expanded }: { expanded: boolean }) {
 }
 
 /* ------------------------------------------------------------------ */
-/* 3. Events & compliance calendar (demo)                              */
+/* 3. Events & compliance calendar (real, sourced)                     */
 /* ------------------------------------------------------------------ */
 
 function CalendarWidget({ expanded }: { expanded: boolean }) {
   const addWhiteboardItem = useStore((s) => s.addWhiteboardItem);
   const [types, setTypes] = useState<CalendarEventType[]>([]);
   const [open, setOpen] = useState<string | null>(null);
+  const AS_OF = useNow();
   const today = new Date(AS_OF).toISOString().slice(0, 10);
   const list = CALENDAR_EVENTS.filter((e) => e.end >= today && (types.length === 0 || types.includes(e.type)));
   const next = CALENDAR_EVENTS.find((e) => e.start > today);
@@ -563,10 +566,13 @@ function CalendarWidget({ expanded }: { expanded: boolean }) {
               {isOpen && (
                 <div className="mt-2 rounded-lg bg-softer p-2 text-sm">
                   <p className="text-ink">{e.note}</p>
+                  <a href={e.url} target="_blank" rel="noopener noreferrer" className="mt-1 inline-block text-xs text-primary-deep hover:underline">
+                    Source · date checked {fmt(e.checkedAt)}
+                  </a>
                   <button
                     type="button"
                     className="mt-2 text-sm font-medium text-primary hover:underline"
-                    onClick={() => addWhiteboardItem({ board: "Research", kind: "note", title: e.title, body: `${fmt(e.start)} · ${e.location}\n${e.note}\n(Demo calendar event)` })}
+                    onClick={() => addWhiteboardItem({ board: "Research", kind: "note", title: e.title, body: `${fmt(e.start)} · ${e.location}\n${e.note}\nSource: ${e.url}` })}
                   >
                     Save to Whiteboard →
                   </button>
@@ -589,17 +595,17 @@ const META: Record<WidgetId, { title: string; icon: ReactNode; info: string }> =
   index: {
     title: "Wearable Stocks",
     icon: <TrendingUp size={18} />,
-    info: "REAL market data (unlike the rest of the dashboard, which is fictional demo data). Live quotes for publicly listed companies with wearable product lines, fetched server-side from Finnhub and refreshed about every minute. The mini sparkline only covers price points seen since you opened this page. Prices may be delayed; not investment advice.",
+    info: "Live quotes for publicly listed companies with wearable product lines, fetched server-side from Finnhub and refreshed about every minute. The mini sparkline only covers price points seen since you opened this page. Prices may be delayed; not investment advice.",
   },
   activity: {
     title: "Signal Activity",
     icon: <Radio size={18} />,
-    info: "Weekly counts of market signals in this workspace for the last 12 weeks, using the dashboard's current filters (time window ignored). Click a country to filter the dashboard.",
+    info: "Daily counts of live wearable news (via Finnhub) for the last 14 days, using the dashboard's current filters (time window ignored). Items are counted at the company's HQ country. Click a country to filter the dashboard.",
   },
   calendar: {
     title: "Events & Compliance Calendar",
     icon: <CalendarDays size={18} />,
-    info: "Fictional sample calendar of trade shows, standards deadlines, regulation consultations and procurement dates. Replace with a verified source before relying on any date.",
+    info: "Real trade shows and compliance dates relevant to wearables. Each date was checked against the organiser's or regulator's published listing (open an event for its source link and check date); organisers can change dates, so confirm before booking.",
   },
 };
 
@@ -622,9 +628,9 @@ export function InsightWidgets() {
   const ids: WidgetId[] = ["index", "activity", "calendar"];
   const visible = ids.filter((id) => !closed.includes(id));
   const badge: Record<WidgetId, ReactNode> = {
-    index: <LiveBadge label="Real data · Finnhub" />,
-    activity: <DemoBadge className="!px-1.5 !py-0 !text-[10px]" />,
-    calendar: <DemoBadge className="!px-1.5 !py-0 !text-[10px]" />,
+    index: <LiveBadge label="Live · Finnhub" />,
+    activity: <LiveBadge label="Live news · Finnhub" />,
+    calendar: <LiveBadge label="Sourced dates" />,
   };
   const body = (id: WidgetId) =>
     id === "index" ? <LiveMarketWidget expanded={expanded === id} /> : id === "activity" ? <SignalActivityWidget expanded={expanded === id} /> : <CalendarWidget expanded={expanded === id} />;

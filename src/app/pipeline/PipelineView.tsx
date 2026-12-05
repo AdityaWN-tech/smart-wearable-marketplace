@@ -3,8 +3,9 @@
 import { ArrowDown, ArrowUp, KanbanSquare, List, Plus, Settings2, Trash2 } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
-import { Button, DemoBadge, Drawer, Empty, Field, Modal, PageHeader, cx, inputCls } from "@/components/ui";
-import { COMPANIES, COMPANY_BY_ID, DATASET_AS_OF, OWNERS, SIGNAL_BY_ID } from "@/lib/data";
+import { Button, Drawer, Empty, Field, Modal, PageHeader, cx, inputCls } from "@/components/ui";
+import { COMPANIES, COMPANY_BY_ID, OWNERS } from "@/lib/data";
+import { useNow, useSignalById } from "@/lib/selectors";
 import { useStore } from "@/lib/store";
 import { CATEGORY_LABELS, REGION_LABELS } from "@/lib/taxonomy";
 import type { Opportunity, PipelineStage, RegionId, WearableCategory } from "@/lib/types";
@@ -27,6 +28,7 @@ export function PipelineView() {
   const [stageEditor, setStageEditor] = useState(false);
   const [dragId, setDragId] = useState<string | null>(null);
 
+  const now = useNow();
   const list = useMemo(
     () =>
       opportunities.filter((o) => {
@@ -35,10 +37,10 @@ export function PipelineView() {
         if (ownerF && o.owner !== ownerF) return false;
         if (catF && !c?.categories.includes(catF)) return false;
         if (regionF && c?.region !== regionF) return false;
-        if (days && Date.parse(DATASET_AS_OF) - Date.parse(o.updatedAt) > +days * 86400_000 && Date.parse(o.updatedAt) < Date.parse(DATASET_AS_OF)) return false;
+        if (days && now - Date.parse(o.updatedAt) > +days * 86400_000) return false;
         return true;
       }),
-    [opportunities, stageF, ownerF, catF, regionF, days],
+    [opportunities, stageF, ownerF, catF, regionF, days, now],
   );
   const owners = [...new Set([...OWNERS, ...opportunities.map((o) => o.owner)])];
   const visibleStages = stageF ? stages.filter((s) => s.id === stageF) : stages;
@@ -51,7 +53,7 @@ export function PipelineView() {
         subtitle="Track partnerships, supply deals and buyer opportunities through configurable stages."
         actions={
           <>
-            <DemoBadge label="Local demo workspace" />
+            <span className="text-sm text-muted">Saved in this browser</span>
             <Button onClick={() => setStageEditor(true)}>
               <Settings2 size={16} /> Edit stages
             </Button>
@@ -208,6 +210,7 @@ export function PipelineView() {
 }
 
 function OpportunityEditor({ id, onClose }: { id: string; onClose: () => void }) {
+  const signalById = useSignalById();
   const o = useStore((s) => s.opportunities.find((x) => x.id === id));
   const stages = useStore((s) => s.stages);
   const update = useStore((s) => s.updateOpportunity);
@@ -295,10 +298,10 @@ function OpportunityEditor({ id, onClose }: { id: string; onClose: () => void })
           {o.evidence.length === 0 && <p className="text-sm text-muted">No linked signals. Use “Add to pipeline” from a signal to attach one.</p>}
           <ul className="space-y-1">
             {o.evidence.map((e) =>
-              SIGNAL_BY_ID[e] ? (
+              signalById[e] ? (
                 <li key={e}>
                   <button type="button" className="text-left text-[15px] text-primary-deep hover:underline" onClick={() => select({ type: "signal", id: e })}>
-                    {SIGNAL_BY_ID[e].title}
+                    {signalById[e].title}
                   </button>
                 </li>
               ) : null,

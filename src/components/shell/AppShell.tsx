@@ -19,10 +19,11 @@ import {
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { COMPANY_BY_ID, DATASET_AS_OF, SIGNALS, relativeTime } from "@/lib/data";
-import { search } from "@/lib/selectors";
-import { useStore } from "@/lib/store";
-import { Button, DemoBadge, Modal, cx } from "../ui";
+import { COMPANY_BY_ID, relativeTime } from "@/lib/data";
+import { search, useNow, useSignals } from "@/lib/selectors";
+import { useStore, type SignalsState } from "@/lib/store";
+import type { Signal } from "@/lib/types";
+import { Button, Modal, cx } from "../ui";
 import { EntityDrawer } from "./EntityDrawer";
 import { FiltersDrawer } from "../dashboard/Sidebar";
 
@@ -37,10 +38,40 @@ const NAV = [
   { href: "/reports", label: "Reports", icon: FileText },
 ];
 
+const NEWS_POLL_MS = 5 * 60_000; // the server refreshes news about every 10 minutes
+
+// Loads live news into the store once, then keeps it fresh while the app is open.
+function useLiveSignals() {
+  useEffect(() => {
+    let stopped = false;
+    const load = async () => {
+      try {
+        const res = await fetch("/api/signals", { cache: "no-store" });
+        const json = await res.json();
+        if (!res.ok) throw new Error(json.error ?? `HTTP ${res.status}`);
+        const snap = json as { configured: boolean; fetchedAt: string; signals: Signal[]; failed: string[] };
+        const state: SignalsState = { status: snap.configured ? "ready" : "unconfigured", fetchedAt: snap.fetchedAt, failed: snap.failed };
+        if (!stopped) useStore.getState().setSignals(snap.signals, state);
+      } catch (e) {
+        // Keep showing the last good news; only record the error.
+        const prev = useStore.getState();
+        if (!stopped) prev.setSignals(prev.signals, { ...prev.signalsState, status: prev.signals.length ? prev.signalsState.status : "error", error: e instanceof Error ? e.message : "Network error" });
+      }
+    };
+    void load();
+    const t = setInterval(load, NEWS_POLL_MS);
+    return () => {
+      stopped = true;
+      clearInterval(t);
+    };
+  }, []);
+}
+
 export function AppShell({ children }: { children: ReactNode }) {
   useEffect(() => {
     void useStore.persist.rehydrate();
   }, []);
+  useLiveSignals();
   return (
     <div className="flex min-h-screen flex-col">
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:z-[100] focus:rounded-lg focus:bg-white focus:px-3 focus:py-2">
@@ -131,17 +162,19 @@ function NavLinks({ className, compact }: { className?: string; compact?: boolea
   );
 }
 
-// Thin context strip under the header (computed from the dataset).
+// Thin context strip under the header (computed from the live news).
 function StatusStrip() {
+  const signals = useSignals();
+  const state = useStore((s) => s.signalsState);
+  const now = useNow();
   const stats = useMemo(() => {
-    const asOf = Date.parse(DATASET_AS_OF);
-    const week = SIGNALS.filter((s) => asOf - Date.parse(s.publishedAt) <= 7 * 86400_000);
+    const week = signals.filter((s) => now - Date.parse(s.publishedAt) <= 7 * 86400_000);
     const byCo: Record<string, number> = {};
     for (const s of week) byCo[s.companyId] = (byCo[s.companyId] ?? 0) + 1;
     const top = Object.entries(byCo).sort((a, b) => b[1] - a[1])[0];
     const unverified = week.filter((s) => s.verification === "unverified").length;
     return { count: week.length, top, unverified };
-  }, []);
+  }, [signals, now]);
   return (
     <div className="no-print border-b border-line bg-white/70">
       <p className="scrollbar-thin mx-auto flex max-w-[1760px] items-center gap-4 overflow-x-auto whitespace-nowrap px-3 py-1 text-xs text-muted sm:px-5">
@@ -157,7 +190,13 @@ function StatusStrip() {
             most active: <strong className="text-ink">{COMPANY_BY_ID[stats.top[0]].name}</strong> ({stats.top[1]})
           </span>
         )}
-        <span className="ml-auto">demo dataset · all times relative to snapshot {new Date(DATASET_AS_OF).toUTCString().slice(5, 22)} UTC</span>
+        <span className="ml-auto">
+          {state.status === "loading" && "loading live news…"}
+          {state.status === "ready" && state.fetchedAt && `live news (Finnhub) · updated ${relativeTime(state.fetchedAt)}`}
+          {state.status === "unconfigured" && "live news off: add FINNHUB_API_KEY on the server"}
+          {state.status === "error" && `live news unavailable (${state.error})`}
+          {state.failed.length > 0 && ` · no news for ${state.failed.join(", ")}`}
+        </span>
       </p>
     </div>
   );
@@ -165,21 +204,22 @@ function StatusStrip() {
 
 // Compact status bar: data provenance and shortcuts.
 function StatusFooter() {
+  const signals = useSignals();
   const stats = useMemo(() => {
-    const n = SIGNALS.length || 1;
-    const pct = (v: string) => Math.round((SIGNALS.filter((s) => s.verification === v).length / n) * 100);
-    const newest = SIGNALS.reduce((m, s) => (s.publishedAt > m ? s.publishedAt : m), "");
+    const n = signals.length || 1;
+    const pct = (v: string) => Math.round((signals.filter((s) => s.verification === v).length / n) * 100);
+    const newest = signals.reduce((m, s) => (s.publishedAt > m ? s.publishedAt : m), "");
     return { confirmed: pct("confirmed"), corroborated: pct("corroborated"), unverified: pct("unverified"), newest: newest.slice(0, 10) };
-  }, []);
+  }, [signals]);
   return (
     <footer className="no-print border-t border-line bg-white/80">
       <p className="scrollbar-thin mx-auto flex max-w-[1760px] items-center gap-3 overflow-x-auto whitespace-nowrap px-3 py-2 text-xs text-muted sm:px-5">
         <span>
           signals: {stats.confirmed}% confirmed · {stats.corroborated}% corroborated · {stats.unverified}% unverified
         </span>
-        <span>newest signal {stats.newest}</span>
+        {stats.newest && <span>newest signal {stats.newest}</span>}
         <span>
-          companies, products &amp; signals are <strong className="text-ink">fictional demo data</strong> · stock quotes are live (Finnhub)
+          news &amp; stock quotes live from Finnhub · companies &amp; products are real, from public information
         </span>
         <Link className="text-primary-deep underline" href="/market-intelligence?tab=sources">
           Source register
@@ -208,7 +248,8 @@ function GlobalSearch() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const opps = useStore((s) => s.opportunities);
   const select = useStore((s) => s.select);
-  const results = useMemo(() => search(q, opps), [q, opps]);
+  const signals = useSignals();
+  const results = useMemo(() => search(q, opps, signals), [q, opps, signals]);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -264,7 +305,7 @@ function GlobalSearch() {
         {open && q.trim().length >= 2 && (
           <div id="global-search-results" role="listbox" className="absolute right-0 top-12 z-50 w-full min-w-[300px] overflow-hidden rounded-2xl border border-line bg-white shadow-[var(--shadow-pop)]">
             {results.length === 0 ? (
-              <p className="px-4 py-3 text-sm text-muted">No matches in the demo dataset.</p>
+              <p className="px-4 py-3 text-sm text-muted">No matches.</p>
             ) : (
               <ul className="max-h-[60vh] overflow-y-auto py-1">
                 {results.map((r) => (
@@ -303,9 +344,10 @@ function Notifications() {
   const read = useStore((s) => s.readNotifications);
   const markRead = useStore((s) => s.markNotificationsRead);
   const select = useStore((s) => s.select);
+  const signals = useSignals();
   const items = useMemo(
-    () => SIGNALS.filter((s) => watchlist.includes(s.companyId) && s.publishedAt > lastVisit).sort((a, b) => b.publishedAt.localeCompare(a.publishedAt)),
-    [watchlist, lastVisit],
+    () => signals.filter((s) => watchlist.includes(s.companyId) && s.publishedAt > lastVisit).sort((a, b) => b.publishedAt.localeCompare(a.publishedAt)),
+    [signals, watchlist, lastVisit],
   );
   const unread = items.filter((i) => !read.includes(i.id)).length;
   return (
@@ -351,7 +393,7 @@ function Notifications() {
                 </li>
               ))}
             </ul>
-            <p className="px-2 pt-1 text-xs text-muted">Demo notifications derived from the demo signal set.</p>
+            <p className="px-2 pt-1 text-xs text-muted">New news on your watched companies since your last visit.</p>
           </div>
         </>
       )}
@@ -387,7 +429,7 @@ function HelpButton() {
           <section>
             <h3 className="font-semibold">Data</h3>
             <p className="mt-1 text-muted">
-              This workspace runs on a fictional demo dataset. Every record is tagged <DemoBadge className="mx-1" /> and links to a demo source in the source register. No real-world market figures are shown.
+              News and stock quotes are live from Finnhub (news refreshes about every 10 minutes, quotes every minute). Companies and products are real, recorded from public information. News categories and confidence are assigned automatically from the headline and outlet, so open the source link before relying on an item. Quotes may be delayed and are not investment advice.
             </p>
           </section>
         </div>
@@ -417,8 +459,8 @@ function ProfileMenu() {
           <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
           <div className="absolute right-0 top-12 z-50 w-64 rounded-2xl border border-line bg-white p-2 shadow-[var(--shadow-pop)]">
             <div className="px-3 py-2">
-              <p className="font-semibold">Demo user</p>
-              <p className="text-sm text-muted">Local workspace (browser storage)</p>
+              <p className="font-semibold">Local workspace</p>
+              <p className="text-sm text-muted">No account yet: views, pipeline and reports are saved only in this browser.</p>
             </div>
             <MenuItem icon={<Settings size={16} />} onClick={() => { setOpen(false); router.push("/settings"); }}>Settings</MenuItem>
             <MenuItem icon={<ClipboardList size={16} />} onClick={() => { markVisited(); setOpen(false); }}>Mark everything as seen</MenuItem>
@@ -426,11 +468,11 @@ function ProfileMenu() {
             <MenuItem
               icon={<Target size={16} />}
               onClick={() => {
-                if (confirm("Reset the demo workspace? Your local pipeline, whiteboard, views and reports will be restored to the demo defaults.")) resetDemo();
+                if (confirm("Reset the workspace? Your local pipeline, whiteboard, views and reports will be cleared.")) resetDemo();
                 setOpen(false);
               }}
             >
-              Reset demo workspace
+              Reset workspace
             </MenuItem>
           </div>
         </>

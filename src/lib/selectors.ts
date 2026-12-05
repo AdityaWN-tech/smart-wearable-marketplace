@@ -1,10 +1,19 @@
 "use client";
 
-import { useMemo } from "react";
-import { COMPANIES, COMPANY_BY_ID, DATASET_AS_OF, LOCATIONS, PRODUCTS, PRODUCT_BY_ID, SIGNALS } from "./data";
+import { useMemo, useSyncExternalStore } from "react";
+import { COMPANIES, COMPANY_BY_ID, LOCATIONS, PRODUCTS, PRODUCT_BY_ID } from "./data";
 import { useStore } from "./store";
 import { LAYER_BY_ID, TIME_WINDOWS } from "./taxonomy";
 import type { Company, CompanyLocation, Filters, MapLayer, Opportunity, Product, Signal } from "./types";
+
+// Current time for rendering, ticking once a minute. Prerender and hydration see 0
+// (no clock on the server), then the client switches to the real time.
+let nowCache = 0;
+function subscribeNow(cb: () => void) {
+  const t = setInterval(() => ((nowCache = Date.now()), cb()), 60_000);
+  return () => clearInterval(t);
+}
+export const useNow = () => useSyncExternalStore(subscribeNow, () => (nowCache ||= Date.now()), () => 0);
 
 export interface Marker {
   id: string;
@@ -17,7 +26,6 @@ export interface Marker {
   companyId?: string;
   locationId?: string;
   signalId?: string;
-  evidence: "demo" | "verified";
 }
 
 export interface Arc {
@@ -44,9 +52,9 @@ function productsOfCompany(id: string) {
   return PRODUCTS.filter((p) => p.brandId === id || p.relationships.some((r) => r.companyId === id));
 }
 
-function inWindow(iso: string, tw: Filters["timeWindow"]) {
+function inWindow(iso: string, tw: Filters["timeWindow"], now = Date.now()) {
   const days = TIME_WINDOWS.find((t) => t.id === tw)?.days ?? 30;
-  return Date.parse(DATASET_AS_OF) - Date.parse(iso) <= days * 86400_000;
+  return now - Date.parse(iso) <= days * 86400_000;
 }
 
 function geoMatch(region: string, country: string, f: Filters) {
@@ -94,21 +102,27 @@ export function matchSignal(s: Signal, f: Filters, stageOf: Record<string, strin
   return true;
 }
 
-const RISK_SUBTYPES = ["component shortage", "lead-time change", "logistics disruption", "production paused", "safety notice", "delayed"];
-const DEMAND_CATS = ["market", "procurement"];
+// Which news items get their own pin (at the company HQ). Other news stays in the panels.
+const RISK_WORDS = /\b(recall\w*|shortage|tariff\w*|ban(s|ned)?|lawsuit|sued|delay\w*|warning letter)\b/i;
+export function signalLayer(s: Signal): MapLayer | null {
+  if (s.category === "supply" || RISK_WORDS.test(s.title)) return "risk";
+  if (s.category === "product-lifecycle") return "hotspots";
+  return null;
+}
 
 export function useFiltered() {
   const filters = useStore((s) => s.filters);
   const layers = useStore((s) => s.layers);
   const opportunities = useStore((s) => s.opportunities);
   const stages = useStore((s) => s.stages);
+  const allSignals = useStore((s) => s.signals);
 
   return useMemo(() => {
     const stageOf = companyStageMap(opportunities, stages.map((x) => x.id));
     const companies = COMPANIES.filter((c) => matchCompany(c, filters, stageOf));
     const companyOk = new Set(companies.map((c) => c.id));
     const products = PRODUCTS.filter((p) => matchProduct(p, filters, companyOk));
-    const signals = SIGNALS.filter((s) => matchSignal(s, filters, stageOf)).sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
+    const signals = allSignals.filter((s) => matchSignal(s, filters, stageOf)).sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
     const opps = opportunities.filter((o) => companyOk.has(o.companyId));
 
     const locMarkers: Marker[] = LOCATIONS.filter(
@@ -123,10 +137,9 @@ export function useFiltered() {
       color: LAYER_BY_ID[l.layer].color,
       companyId: l.companyId,
       locationId: l.id,
-      evidence: "demo" as const,
     }));
     const sigMarkers: Marker[] = signals.flatMap((s): Marker[] => {
-      const layer: MapLayer | null = RISK_SUBTYPES.includes(s.subtype) ? "risk" : DEMAND_CATS.includes(s.category) ? "hotspots" : null;
+      const layer = signalLayer(s);
       if (!layer) return [];
       return [{
         id: `m-${s.id}`,
@@ -138,7 +151,6 @@ export function useFiltered() {
         color: LAYER_BY_ID[layer].color,
         companyId: s.companyId,
         signalId: s.id,
-        evidence: "demo" as const,
       }];
     });
     const allMarkers = [...locMarkers, ...sigMarkers];
@@ -160,13 +172,13 @@ export function useFiltered() {
           startLng: a.lng,
           endLat: b.lat,
           endLng: b.lng,
-          label: `${COMPANY_BY_ID[r.companyId].name} → ${COMPANY_BY_ID[p.brandId].name} (${r.kind}, ${p.name}) · demo relationship`,
+          label: `${COMPANY_BY_ID[r.companyId].name} → ${COMPANY_BY_ID[p.brandId].name} (${r.kind}, ${p.name}) · publicly announced`,
         }];
       }),
     );
 
     return { companies, products, signals, opps, markers, layerCounts, arcs, stageOf };
-  }, [filters, layers, opportunities, stages]);
+  }, [filters, layers, opportunities, stages, allSignals]);
 }
 
 export function activeFilterCount(f: Filters) {
@@ -182,15 +194,24 @@ export function activeFilterCount(f: Filters) {
   );
 }
 
-// Local demo search across companies, products, signals and opportunities.
-export function search(q: string, opps: Opportunity[]) {
+// Local search across companies, products, live signals and opportunities.
+export function search(q: string, opps: Opportunity[], signals: Signal[]) {
   const t = q.trim().toLowerCase();
   if (t.length < 2) return [];
   const hit = (...xs: (string | undefined)[]) => xs.some((x) => x?.toLowerCase().includes(t));
   const out: { type: "company" | "product" | "signal" | "opportunity"; id: string; title: string; sub: string }[] = [];
   for (const c of COMPANIES) if (hit(c.name, c.description, c.hqCountry, ...c.roles, ...c.categories)) out.push({ type: "company", id: c.id, title: c.name, sub: `Company · ${c.hqCountry}` });
   for (const p of PRODUCTS) if (hit(p.name, p.category, p.useCase)) out.push({ type: "product", id: p.id, title: p.name, sub: `Product · ${COMPANY_BY_ID[p.brandId].name}` });
-  for (const s of SIGNALS) if (hit(s.title, s.summary, s.subtype)) out.push({ type: "signal", id: s.id, title: s.title, sub: `Signal · ${s.country}` });
+  for (const s of signals) if (hit(s.title, s.summary, s.subtype)) out.push({ type: "signal", id: s.id, title: s.title, sub: `Signal · ${s.country}` });
   for (const o of opps) if (hit(o.name, o.nextAction)) out.push({ type: "opportunity", id: o.id, title: o.name, sub: "Opportunity" });
   return out.slice(0, 12);
+}
+
+/** Live news signals (loaded by AppShell from /api/signals). */
+export const useSignals = () => useStore((s) => s.signals);
+
+/** Signals indexed by id, for resolving citations and evidence lists. */
+export function useSignalById(): Record<string, Signal | undefined> {
+  const signals = useSignals();
+  return useMemo(() => Object.fromEntries(signals.map((s) => [s.id, s])), [signals]);
 }

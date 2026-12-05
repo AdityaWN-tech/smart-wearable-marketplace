@@ -2,8 +2,8 @@
 
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
+import { sourceLabel } from "./data";
 import { DEFAULT_STAGES } from "./taxonomy";
-import { DATASET_AS_OF, SEED_OPPORTUNITIES } from "./data";
 import type {
   EntityRef,
   Filters,
@@ -12,6 +12,7 @@ import type {
   PipelineStage,
   Report,
   SavedView,
+  Signal,
   WhiteboardItem,
 } from "./types";
 
@@ -60,8 +61,17 @@ interface PersistedState {
   openPanels: string[]; // overview panels shown in the grid; the rest sit in the Minimised dock
 }
 
+export interface SignalsState {
+  status: "loading" | "ready" | "unconfigured" | "error";
+  fetchedAt?: string;
+  failed: string[]; // tickers whose news could not be fetched
+  error?: string;
+}
+
 interface UiState {
   hydrated: boolean;
+  signals: Signal[]; // live news, loaded by AppShell from /api/signals (not persisted)
+  signalsState: SignalsState;
   selected: EntityRef | null;
   focus: { lat: number; lng: number; altitude?: number; nonce: number } | null;
   filtersOpen: boolean;
@@ -70,6 +80,7 @@ interface UiState {
 }
 
 interface Actions {
+  setSignals: (signals: Signal[], state: SignalsState) => void;
   setFilters: (f: Partial<Filters>) => void;
   resetFilters: () => void;
   toggleLayer: (l: MapLayer) => void;
@@ -114,17 +125,13 @@ const initialPersisted: PersistedState = {
   activeViewId: "my-view",
   customViews: [],
   stages: DEFAULT_STAGES,
-  opportunities: SEED_OPPORTUNITIES,
-  whiteboard: [
-    { id: "wb-seed-1", board: "Research", kind: "note", title: "Ring battery risk", body: "Track VoltCell solid-state samples vs Lumacore PPG lead times before committing to Q2 build.", createdAt: DATASET_AS_OF },
-    { id: "wb-seed-2", board: "Supplier shortlist", kind: "company", refId: "jadeassembly", title: "Jade Assembly Group", body: "Clean-room ring line (demo).", createdAt: DATASET_AS_OF },
-    { id: "wb-seed-3", board: "Supplier shortlist", kind: "company", refId: "pearlriver", title: "Pearl River Precision", body: "ODM — smartwatch reference designs.", createdAt: DATASET_AS_OF },
-  ],
+  opportunities: [],
+  whiteboard: [],
   boards: ["Research", "Competitor comparison", "Product-to-buyer fit", "Supplier shortlist", "Account plans"],
   reports: [],
-  watchlist: ["nordpulse", "lumacore", "carewell", "kestrel", "voltcell"],
-  // Demo: the "last visit" is 48h before the dataset snapshot.
-  lastVisit: new Date(Date.parse(DATASET_AS_OF) - 48 * 3600_000).toISOString(),
+  watchlist: ["apple", "garmin", "alphabet", "meta", "dexcom"],
+  // First visit: treat the last 48 hours as "new since your last visit".
+  lastVisit: new Date(Date.now() - 48 * 3600_000).toISOString(),
   readNotifications: [],
   hiddenTiles: [],
   openPanels: ["signals", "since-last-visit", "pipeline"],
@@ -135,6 +142,9 @@ export const useStore = create<PersistedState & UiState & Actions>()(
     (set, get) => ({
       ...initialPersisted,
       hydrated: false,
+      signals: [],
+      signalsState: { status: "loading", failed: [] },
+      setSignals: (signals, signalsState) => set({ signals, signalsState }),
       selected: null,
       focus: null,
       filtersOpen: false,
@@ -205,22 +215,25 @@ export const useStore = create<PersistedState & UiState & Actions>()(
       addBoard: (name) => set((s) => ({ boards: s.boards.includes(name) ? s.boards : [...s.boards, name] })),
       saveReport: (r) => {
         const id = uid("rep");
-        set((s) => ({ reports: [{ ...r, id, createdAt: now() }, ...s.reports], toast: "Brief saved to Reports" }));
+        const sources = get()
+          .signals.filter((s) => r.citations.includes(s.id))
+          .map((s) => ({ id: s.id, title: s.title, publisher: sourceLabel(s), url: s.sourceUrl, publishedAt: s.publishedAt, verification: s.verification }));
+        set((s) => ({ reports: [{ ...r, sources, id, createdAt: now() }, ...s.reports], toast: "Brief saved to Reports" }));
         return id;
       },
       updateReport: (id, patch) => set((s) => ({ reports: s.reports.map((r) => (r.id === id ? { ...r, ...patch } : r)) })),
       deleteReport: (id) => set((s) => ({ reports: s.reports.filter((r) => r.id !== id) })),
       toggleWatch: (companyId) =>
         set((s) => ({ watchlist: s.watchlist.includes(companyId) ? s.watchlist.filter((x) => x !== companyId) : [...s.watchlist, companyId] })),
-      markVisited: () => set({ lastVisit: DATASET_AS_OF }),
+      markVisited: () => set({ lastVisit: now() }),
       markNotificationsRead: (ids) => set((s) => ({ readNotifications: [...new Set([...s.readNotifications, ...ids])] })),
       toggleTileHidden: (id) => set((s) => ({ hiddenTiles: s.hiddenTiles.includes(id) ? s.hiddenTiles.filter((x) => x !== id) : [...s.hiddenTiles, id] })),
       togglePanel: (id) => set((s) => ({ openPanels: s.openPanels.includes(id) ? s.openPanels.filter((x) => x !== id) : [...s.openPanels, id] })),
       setOpenPanels: (openPanels) => set({ openPanels }),
-      resetDemo: () => set({ ...initialPersisted, toast: "Demo workspace reset" }),
+      resetDemo: () => set({ ...initialPersisted, toast: "Workspace reset" }),
     }),
     {
-      name: "swm-workspace-v1",
+      name: "swm-workspace-v2", // v1 referenced the removed demo companies and signals
       storage: createJSONStorage(() => (typeof window === "undefined" ? (undefined as unknown as Storage) : window.localStorage)),
       skipHydration: true,
       partialize: (s) => {

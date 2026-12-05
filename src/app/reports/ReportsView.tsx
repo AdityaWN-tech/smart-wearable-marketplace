@@ -5,10 +5,12 @@ import Link from "next/link";
 import { useState } from "react";
 import { download } from "../whiteboard/WhiteboardView";
 import { Button, Empty, Field, PageHeader, cx, inputCls } from "@/components/ui";
-import { SIGNAL_BY_ID, SOURCE_BY_ID } from "@/lib/data";
+import { sourceLabel } from "@/lib/data";
+import { useSignalById } from "@/lib/selectors";
 import { useStore } from "@/lib/store";
 
 export function ReportsView() {
+  const signalById = useSignalById();
   const reports = useStore((s) => s.reports);
   const update = useStore((s) => s.updateReport);
   const del = useStore((s) => s.deleteReport);
@@ -83,19 +85,23 @@ export function ReportsView() {
                 <h2 className="mb-1 font-semibold">Citations ({current.citations.length})</h2>
                 <ol className="list-decimal space-y-1 pl-5 text-sm">
                   {current.citations.map((id) => {
-                    const s = SIGNAL_BY_ID[id];
-                    if (!s) return null;
+                    const live = signalById[id];
+                    const s = live ? { id, title: live.title, publisher: sourceLabel(live), url: live.sourceUrl, publishedAt: live.publishedAt, verification: live.verification } : current.sources?.find((x) => x.id === id);
+                    if (!s) return <li key={id} className="text-muted">Cited news item is no longer available.</li>;
                     return (
                       <li key={id}>
                         <button type="button" className="no-print text-left text-primary-deep hover:underline" onClick={() => select({ type: "signal", id })}>
                           {s.title}
                         </button>
-                        <span className="hidden print:inline">{s.title}</span> — {SOURCE_BY_ID[s.sourceId].name}, {s.publishedAt.slice(0, 10)}, {s.verification} · <span className="text-muted">{s.sourceUrl}</span>
+                        <span className="hidden print:inline">{s.title}</span> — {s.publisher}, {s.publishedAt.slice(0, 10)}, {s.verification} ·{" "}
+                        <a href={s.url} target="_blank" rel="noopener noreferrer" className="text-muted hover:underline">
+                          {s.url}
+                        </a>
                       </li>
                     );
                   })}
                 </ol>
-                <p className="mt-2 text-xs text-muted">All cited records are fictional demo data.</p>
+                <p className="mt-2 text-xs text-muted">Cited items are news articles retrieved via Finnhub; categories and verification were assigned automatically.</p>
               </section>
             </article>
           )}

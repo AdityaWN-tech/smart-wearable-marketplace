@@ -7,7 +7,7 @@ import { activeFilterCount, type Marker, useFiltered } from "@/lib/selectors";
 import { BUILT_IN_VIEWS, useStore } from "@/lib/store";
 import { LAYERS, REGION_LABELS, REGION_VIEW, TIME_WINDOWS } from "@/lib/taxonomy";
 import type { Filters, RegionId } from "@/lib/types";
-import { DemoBadge, IconButton, cx } from "../ui";
+import { IconButton, cx } from "../ui";
 import { FlatMap, SHADES, type MapHandle } from "./FlatMap";
 
 function useMediaQuery(q: string) {
@@ -310,7 +310,7 @@ export function GlobeCard() {
             )}
           </div>
           <p className="rounded-lg bg-white/85 px-2 py-1 text-[11px] text-muted">
-            {markers.length} markers · {companies.length} companies · {signals.length} signals <DemoBadge className="ml-1 !px-1.5 !py-0 !text-[10px]" />
+            {markers.length} markers · {companies.length} companies · {signals.length} news items
           </p>
         </div>
 

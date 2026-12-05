@@ -3,30 +3,28 @@
 import { FileText, Plus, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Button, Empty, Field, Modal, PageHeader, cx, inputCls } from "@/components/ui";
-import { COMPANIES, COMPANY_BY_ID, PRODUCTS, PRODUCT_BY_ID, SIGNALS, SIGNAL_BY_ID, SOURCE_BY_ID } from "@/lib/data";
+import { COMPANIES, COMPANY_BY_ID, PRODUCTS, PRODUCT_BY_ID, sourceLabel } from "@/lib/data";
+import { useSignals } from "@/lib/selectors";
 import { useStore } from "@/lib/store";
 import { CATEGORY_LABELS, PRODUCT_STAGE_LABELS, ROLE_LABELS, TECH_LABELS } from "@/lib/taxonomy";
-import type { WhiteboardItem, WhiteboardKind } from "@/lib/types";
+import type { Signal, WhiteboardItem, WhiteboardKind } from "@/lib/types";
 
-function companyOf(i: WhiteboardItem) {
-  if (i.kind === "company") return i.refId;
-  if (i.kind === "product" && i.refId) return PRODUCT_BY_ID[i.refId]?.brandId;
-  if (i.kind === "signal" && i.refId) return SIGNAL_BY_ID[i.refId]?.companyId;
-  return undefined;
-}
-
-export function buildOpportunityBrief(items: WhiteboardItem[]) {
+export function buildOpportunityBrief(items: WhiteboardItem[], signals: Signal[]) {
+  const byId = Object.fromEntries(signals.map((s) => [s.id, s]));
+  const companyOf = (i: WhiteboardItem) =>
+    i.kind === "company" ? i.refId : i.kind === "product" && i.refId ? PRODUCT_BY_ID[i.refId]?.brandId : i.kind === "signal" && i.refId ? byId[i.refId]?.companyId : undefined;
   const companies = [...new Set(items.map(companyOf).filter(Boolean) as string[])];
+  // Board signals that have left the 14-day live feed can no longer be cited.
   const evidence = [
     ...new Set([
-      ...items.filter((i) => i.kind === "signal" && i.refId).map((i) => i.refId!),
-      ...SIGNALS.filter((s) => companies.includes(s.companyId) && s.verification !== "disputed").slice(0, 6).map((s) => s.id),
+      ...items.filter((i) => i.kind === "signal" && i.refId && byId[i.refId]).map((i) => i.refId!),
+      ...signals.filter((s) => companies.includes(s.companyId) && s.verification !== "disputed").slice(0, 6).map((s) => s.id),
     ]),
   ];
   const lines: string[] = [];
   lines.push(`# Opportunity brief`);
   lines.push("");
-  lines.push(`_Template-generated from ${items.length} whiteboard item(s). Edit freely. All referenced records are fictional demo data._`);
+  lines.push(`_Template-generated from ${items.length} whiteboard item(s). Edit freely. Evidence is live news retrieved via Finnhub._`);
   lines.push("");
   lines.push("## Summary");
   lines.push(companies.length ? `Opportunity involving ${companies.map((c) => COMPANY_BY_ID[c].name).join(", ")}. [Describe the opportunity in one or two sentences.]` : "[Describe the opportunity.]");
@@ -34,8 +32,8 @@ export function buildOpportunityBrief(items: WhiteboardItem[]) {
   lines.push("## Evidence");
   if (!evidence.length) lines.push("- [No linked signals — add signals to the board for traceable evidence.]");
   evidence.forEach((id, n) => {
-    const s = SIGNAL_BY_ID[id];
-    lines.push(`- [${n + 1}] ${s.title} — ${SOURCE_BY_ID[s.sourceId].name}, ${s.publishedAt.slice(0, 10)}, ${s.verification} (confidence ${s.confidence}) <${s.sourceUrl}>`);
+    const s = byId[id];
+    lines.push(`- [${n + 1}] ${s.title} — ${sourceLabel(s)}, ${s.publishedAt.slice(0, 10)}, ${s.verification} (confidence ${s.confidence}) <${s.sourceUrl}>`);
   });
   lines.push("");
   lines.push("## Notes from the board");
@@ -46,7 +44,7 @@ export function buildOpportunityBrief(items: WhiteboardItem[]) {
   lines.push("- [List what must be true for this to work — volumes, pricing, certification, timing.]");
   lines.push("");
   lines.push("## Risks");
-  const risks = evidence.map((id) => SIGNAL_BY_ID[id]).filter((s) => s.category === "supply" || s.category === "standards");
+  const risks = evidence.map((id) => byId[id]).filter((s) => s.category === "supply" || s.category === "standards");
   risks.forEach((s) => lines.push(`- ${s.title} [${evidence.indexOf(s.id) + 1}]`));
   lines.push("- [Add commercial, technical and regulatory risks.]");
   lines.push("");
@@ -65,6 +63,7 @@ export function download(name: string, text: string) {
 }
 
 export function WhiteboardView() {
+  const signals = useSignals();
   const items = useStore((s) => s.whiteboard);
   const boards = useStore((s) => s.boards);
   const addBoard = useStore((s) => s.addBoard);
@@ -100,7 +99,7 @@ export function WhiteboardView() {
               disabled={!boardItems.length}
               onClick={() => {
                 const src = picked.length ? boardItems.filter((i) => picked.includes(i.id)) : boardItems;
-                setBrief(buildOpportunityBrief(src));
+                setBrief(buildOpportunityBrief(src, signals));
                 setBriefTitle(`Opportunity brief — ${board}`);
               }}
             >
@@ -173,7 +172,7 @@ export function WhiteboardView() {
                 ["Technologies", (id: string) => COMPANY_BY_ID[id].technologies.map((t) => TECH_LABELS[t]).join(", ") || "—"],
                 ["Capabilities", (id: string) => COMPANY_BY_ID[id].capabilities.join(", ") || "—"],
                 ["HQ", (id: string) => COMPANY_BY_ID[id].hqCountry],
-                ["Signals", (id: string) => String(SIGNALS.filter((s) => s.companyId === id).length)],
+                ["News (14 days)", (id: string) => String(signals.filter((s) => s.companyId === id).length)],
               ].map(([label, fn]) => (
                 <tr key={label as string} className="border-t border-line align-top">
                   <th className="w-36 py-2 pr-3 font-medium text-muted">{label as string}</th>
@@ -206,7 +205,7 @@ export function WhiteboardView() {
               {[
                 ["Category", (id: string) => CATEGORY_LABELS[PRODUCT_BY_ID[id].category]],
                 ["Stage", (id: string) => PRODUCT_STAGE_LABELS[PRODUCT_BY_ID[id].stage]],
-                ["Price", (id: string) => (PRODUCT_BY_ID[id].price ? `USD ${PRODUCT_BY_ID[id].price!.amount} (demo)` : "No sourced price")],
+                ["Price", (id: string) => (PRODUCT_BY_ID[id].price ? `USD ${PRODUCT_BY_ID[id].price!.amount}` : "Not tracked")],
                 ["Technologies", (id: string) => PRODUCT_BY_ID[id].technologies.map((t) => TECH_LABELS[t]).join(", ")],
               ].map(([label, fn]) => (
                 <tr key={label as string} className="border-t border-line">
@@ -289,6 +288,7 @@ function AddItem({ open, onClose, board, onAdd }: { open: boolean; onClose: () =
   const [refId, setRefId] = useState("");
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
+  const signals = useSignals();
   const options = useMemo(
     () =>
       kind === "company"
@@ -296,9 +296,9 @@ function AddItem({ open, onClose, board, onAdd }: { open: boolean; onClose: () =
         : kind === "product"
           ? PRODUCTS.map((p) => [p.id, p.name])
           : kind === "signal"
-            ? SIGNALS.map((s) => [s.id, s.title])
+            ? signals.map((s) => [s.id, s.title])
             : [],
-    [kind],
+    [kind, signals],
   );
   const reset = () => {
     setTitle("");

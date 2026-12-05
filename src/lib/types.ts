@@ -1,6 +1,6 @@
 // Core domain model for the Smart Wearable Technology Marketplace.
-// Demo records live in src/lib/data; a real adapter can replace them by
-// implementing the same shapes (see src/lib/data/index.ts).
+// Reference records (companies, products, events) live in src/lib/data; news
+// signals are fetched live from Finnhub (src/lib/market/news.ts).
 
 export type WearableCategory =
   | "smartwatch"
@@ -110,7 +110,8 @@ export interface Company {
   categories: WearableCategory[];
   technologies: Technology[];
   description: string;
-  website: string; // demo companies use example.com subdomains
+  website: string;
+  ticker?: string; // stock symbol, used to fetch live news and profile
   hqCountry: string;
   region: RegionId;
   capabilities: string[];
@@ -119,7 +120,7 @@ export interface Company {
   sourcingNeeds?: string[]; // stated requirements (buyers / brands)
   businessStage: string; // pipeline stage id if tracked, else "untracked"
   updatedAt: string;
-  demo: true;
+  demo: boolean;
 }
 
 export interface Product {
@@ -136,7 +137,7 @@ export interface Product {
   regions: RegionId[];
   useCase: string;
   updatedAt: string;
-  demo: true;
+  demo: boolean;
 }
 
 export interface Source {
@@ -172,6 +173,7 @@ export interface Signal {
   lat: number;
   lng: number;
   sourceId: string;
+  publisher?: string; // outlet that published the item (e.g. "Reuters"), when known
   sourceUrl: string;
   publishedAt: string;
   retrievedAt: string;
@@ -179,7 +181,7 @@ export interface Signal {
   confidence: number; // 0-100
   confidenceReason: string;
   kind: ContentKind;
-  demo: true;
+  demo: boolean;
 }
 
 export interface PipelineStage {
@@ -227,6 +229,8 @@ export interface Report {
   title: string;
   body: string;
   citations: string[]; // signal ids
+  // Snapshot of each cited item, so citations survive after the item leaves the live feed.
+  sources?: { id: string; title: string; publisher: string; url: string; publishedAt: string; verification: Verification }[];
   createdAt: string;
 }
 

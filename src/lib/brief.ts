@@ -1,4 +1,4 @@
-import { COMPANY_BY_ID, SIGNALS } from "./data";
+import { COMPANY_BY_ID } from "./data";
 import type { Signal } from "./types";
 
 export interface BriefLine {
@@ -9,7 +9,7 @@ export interface BriefLine {
 
 const conf = (s: Signal): BriefLine["confidence"] => (s.confidence >= 85 ? "High" : s.confidence >= 65 ? "Medium" : "Low");
 
-// Deterministic, template-based brief built only from loaded signal records.
+// Deterministic, template-based brief built only from the loaded news signals.
 // It never adds facts beyond what the cited records say.
 export function buildBrief(signals: Signal[]) {
   const usable = signals.filter((s) => s.verification !== "disputed" && s.verification !== "stale");
@@ -20,7 +20,7 @@ export function buildBrief(signals: Signal[]) {
     {
       heading: "Key developments",
       lines: pick((s) => ["product-lifecycle", "corporate", "money"].includes(s.category), 3).map((s) => ({
-        text: `${COMPANY_BY_ID[s.companyId].name}: ${s.title.replace(/\s*\(demo\)\s*/i, "")}.`,
+        text: `${COMPANY_BY_ID[s.companyId].name}: ${s.title.replace(/\.$/, "")}.`,
         cites: [s],
         confidence: conf(s),
       })),
@@ -28,7 +28,7 @@ export function buildBrief(signals: Signal[]) {
     {
       heading: "Demand & buying signals",
       lines: pick((s) => ["procurement", "market"].includes(s.category), 3).map((s) => ({
-        text: `${s.title.replace(/\s*\(demo\)\s*/i, "")} (${s.country}).`,
+        text: `${s.title.replace(/\.$/, "")} (${s.country}).`,
         cites: [s],
         confidence: conf(s),
       })),
@@ -36,7 +36,7 @@ export function buildBrief(signals: Signal[]) {
     {
       heading: "Risks to watch",
       lines: pick((s) => ["supply", "standards"].includes(s.category), 3).map((s) => ({
-        text: `${s.title.replace(/\s*\(demo\)\s*/i, "")}.`,
+        text: `${s.title.replace(/\.$/, "")}.`,
         cites: [s],
         confidence: conf(s),
       })),
@@ -63,7 +63,7 @@ export function numberBrief(sections: ReturnType<typeof buildBrief>) {
 }
 
 // "Ask" — answers only from loaded evidence; declines when nothing matches.
-export function answerFromEvidence(question: string, pool: Signal[] = SIGNALS) {
+export function answerFromEvidence(question: string, pool: Signal[]) {
   const words = question
     .toLowerCase()
     .split(/[^a-z0-9]+/)

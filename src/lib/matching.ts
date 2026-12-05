@@ -1,6 +1,6 @@
-import { COMPANIES, SIGNALS, hoursBeforeAsOf } from "./data";
+import { COMPANIES, hoursAgo } from "./data";
 import { CATEGORY_LABELS, REGION_LABELS, TECH_LABELS } from "./taxonomy";
-import type { Company, CompanyRole } from "./types";
+import type { Company, CompanyRole, Signal } from "./types";
 
 const MAKERS: CompanyRole[] = ["manufacturer", "oem", "odm", "contract-manufacturer"];
 const BUYERS: CompanyRole[] = ["retailer", "distributor", "enterprise-buyer", "healthcare-buyer"];
@@ -29,7 +29,7 @@ export interface Match {
 }
 
 // Transparent heuristic: every point awarded is explained in `reasons`.
-export function findMatches(me: Company): Match[] {
+export function findMatches(me: Company, signals: Signal[]): Match[] {
   return COMPANIES.filter((c) => c.id !== me.id)
     .map((c): Match | null => {
       const relation = complementary(me, c);
@@ -59,14 +59,14 @@ export function findMatches(me: Company): Match[] {
         score += 15;
         reasons.push(`May address stated need: ${met.join("; ")}`);
       }
-      const recent = SIGNALS.filter((s) => s.companyId === c.id && ["procurement", "market", "manufacturing"].includes(s.category) && hoursBeforeAsOf(s.publishedAt) < 24 * 90);
+      const recent = signals.filter((s) => s.companyId === c.id && ["procurement", "market", "manufacturing", "product-lifecycle"].includes(s.category) && hoursAgo(s.publishedAt) < 24 * 90);
       if (recent.length) {
         score += 10;
-        reasons.push(`Recent intent signal: “${recent[0].title}”`);
+        reasons.push(`Recent news: “${recent[0].title}”`);
       }
       if (!c.capabilities.length && !c.sourcingNeeds) caveats.push("Profile has no recorded capabilities or needs — compatibility unconfirmed.");
       if (!c.certifications.length && (c.roles.some((r) => MAKERS.includes(r)))) caveats.push("No certifications recorded.");
-      caveats.push("Demo profile — verify before outreach.");
+      caveats.push("Matched on public product categories only — verify fit before outreach.");
       return { company: c, score: Math.min(100, score), relation, reasons, caveats };
     })
     .filter((m): m is Match => !!m && m.score > 0)

@@ -4,7 +4,7 @@ import { Columns3, X } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 import { FilterBar } from "@/components/FilterBar";
-import { Button, Chip, DemoBadge, Empty, PageHeader, inputCls } from "@/components/ui";
+import { Button, Chip, Empty, PageHeader, inputCls } from "@/components/ui";
 import { COMPANY_BY_ID, PRODUCT_BY_ID } from "@/lib/data";
 import { useFiltered } from "@/lib/selectors";
 import { useStore } from "@/lib/store";
@@ -36,7 +36,7 @@ export function ProductsView() {
 
   return (
     <div>
-      <PageHeader title="Products" subtitle="Wearable product catalogue and side-by-side comparison." actions={<DemoBadge label="Fictional products" />} />
+      <PageHeader title="Products" subtitle="Wearable product catalogue and side-by-side comparison." actions={<span className="text-sm text-muted">Real product lines · public information</span>} />
       <FilterBar>
         <input aria-label="Search products" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search products" className={`${inputCls} w-56`} />
         <select aria-label="Sort products" value={sort} onChange={(e) => setSort(e.target.value as typeof sort)} className="h-10 rounded-xl border border-line bg-white px-3">
@@ -81,7 +81,7 @@ export function ProductsView() {
                   ["Category", (id: string) => CATEGORY_LABELS[PRODUCT_BY_ID[id].category]],
                   ["Stage", (id: string) => PRODUCT_STAGE_LABELS[PRODUCT_BY_ID[id].stage]],
                   ["Release", (id: string) => PRODUCT_BY_ID[id].releaseDate ?? "Not announced"],
-                  ["Price", (id: string) => { const pr = PRODUCT_BY_ID[id].price; return pr ? `${pr.currency} ${pr.amount} (demo, ${pr.observedAt.slice(0, 10)})` : "No sourced price"; }],
+                  ["Price", (id: string) => { const pr = PRODUCT_BY_ID[id].price; return pr ? `${pr.currency} ${pr.amount} (${pr.observedAt.slice(0, 10)})` : "Not tracked"; }],
                   ["Technologies", (id: string) => PRODUCT_BY_ID[id].technologies.map((t) => TECH_LABELS[t]).join(", ")],
                   ["Regions", (id: string) => PRODUCT_BY_ID[id].regions.map((r) => REGION_LABELS[r]).join(", ")],
                   ...specKeys.map((k) => [k, (id: string) => PRODUCT_BY_ID[id].specs[k] ?? "—"] as const),
@@ -104,7 +104,7 @@ export function ProductsView() {
       )}
 
       {list.length === 0 ? (
-        <Empty title="No products match" hint="Reset filters to see the full demo catalogue." />
+        <Empty title="No products match" hint="Reset filters to see all product lines." />
       ) : (
         <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
           {list.map((p) => (
@@ -130,7 +130,7 @@ export function ProductsView() {
                 ))}
               </div>
               <div className="mt-auto flex items-center justify-between pt-3">
-                <span className="text-sm">{p.price ? <><strong>USD {p.price.amount}</strong> <span className="text-xs text-muted">demo list price</span></> : <span className="text-muted">No sourced price</span>}</span>
+                <span className="text-sm">{p.price ? <><strong>USD {p.price.amount}</strong> <span className="text-xs text-muted">list price</span></> : <span className="text-muted">Price not tracked</span>}</span>
                 <Chip active={compare.includes(p.id)} onClick={() => toggleCompare(p.id)} title={compare.length >= 4 && !compare.includes(p.id) ? "Compare up to 4 products" : undefined}>
                   {compare.includes(p.id) ? "✓ Comparing" : "Compare"}
                 </Chip>

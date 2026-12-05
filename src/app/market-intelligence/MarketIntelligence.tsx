@@ -5,7 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 import { FilterBar } from "@/components/FilterBar";
 import { SignalItem } from "@/components/SignalItem";
-import { Button, Chip, DemoBadge, Empty, PageHeader, VerificationBadge, inputCls } from "@/components/ui";
+import { Button, Chip, Empty, PageHeader, VerificationBadge, inputCls } from "@/components/ui";
 import { BriefView } from "@/components/dashboard/Tiles";
 import { answerFromEvidence } from "@/lib/brief";
 import { COMPANY_BY_ID, SOURCES } from "@/lib/data";
@@ -39,7 +39,7 @@ export function MarketIntelligence() {
 
   return (
     <div>
-      <PageHeader title="Market Intelligence" subtitle="Signals, cited briefs, watchlists and the source register." actions={<DemoBadge label="Demo dataset" />} />
+      <PageHeader title="Market Intelligence" subtitle="Signals, cited briefs, watchlists and the source register." actions={<span className="text-sm text-muted">Live news via Finnhub</span>} />
       <FilterBar />
       <div role="tablist" aria-label="Market intelligence sections" className="mb-4 flex flex-wrap gap-2">
         {(
@@ -225,7 +225,7 @@ function SourceRegister() {
       <div className="p-4">
         <h2 className="text-lg font-semibold">Source register</h2>
         <p className="text-sm text-muted">
-          Demo sources back the fictional signals. Real sources are <strong>proposed only</strong> — nothing is retrieved from them yet; licence and terms must be confirmed before activation.
+          <strong>Active</strong> sources feed the site today. <strong>Proposed</strong> sources are not connected yet; their licence and terms must be confirmed before activation.
         </p>
       </div>
       <div className="relative overflow-x-auto">
@@ -246,7 +246,6 @@ function SourceRegister() {
                   <a href={s.url} target="_blank" rel="noopener noreferrer" className="font-medium text-primary-deep hover:underline">
                     {s.name}
                   </a>
-                  {s.demo && <DemoBadge className="ml-2 !text-[10px]" label="Demo" />}
                   <p className="text-xs text-muted">{s.notes}</p>
                 </td>
                 <td className="px-3 py-2">{s.type}</td>

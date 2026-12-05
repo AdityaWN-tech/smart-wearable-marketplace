@@ -3,9 +3,8 @@
 import { Briefcase, Star } from "lucide-react";
 import { useMemo, useState } from "react";
 import { FilterBar } from "@/components/FilterBar";
-import { Button, DemoBadge, Empty, PageHeader, inputCls } from "@/components/ui";
-import { SIGNALS } from "@/lib/data";
-import { useFiltered } from "@/lib/selectors";
+import { Button, Empty, PageHeader, inputCls } from "@/components/ui";
+import { useFiltered, useSignals } from "@/lib/selectors";
 import { useStore } from "@/lib/store";
 import { CATEGORY_LABELS, REGION_LABELS, ROLE_LABELS } from "@/lib/taxonomy";
 import type { CompanyRole } from "@/lib/types";
@@ -22,6 +21,7 @@ const ROLE_GROUPS: { label: string; roles: CompanyRole[] }[] = [
 
 export function CompaniesView() {
   const { companies, stageOf } = useFiltered();
+  const allSignals = useSignals();
   const stages = useStore((s) => s.stages);
   const watchlist = useStore((s) => s.watchlist);
   const toggleWatch = useStore((s) => s.toggleWatch);
@@ -43,7 +43,7 @@ export function CompaniesView() {
 
   return (
     <div>
-      <PageHeader title="Companies" subtitle="Brands, manufacturers, suppliers, buyers, investors and research centres." actions={<DemoBadge label="Fictional companies" />} />
+      <PageHeader title="Companies" subtitle="Brands, manufacturers, suppliers, buyers, investors and research centres." actions={<span className="text-sm text-muted">Listed wearable companies · public information</span>} />
       <FilterBar>
         <input aria-label="Search companies" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search companies" className={`${inputCls} w-56`} />
         <label className="flex items-center gap-2 text-[15px]">
@@ -93,7 +93,7 @@ export function CompaniesView() {
                       {c.hqCountry}
                       <span className="block text-xs text-muted">{REGION_LABELS[c.region]}</span>
                     </td>
-                    <td className="px-3 py-3 text-sm tabular-nums">{SIGNALS.filter((s) => s.companyId === c.id).length}</td>
+                    <td className="px-3 py-3 text-sm tabular-nums">{allSignals.filter((s) => s.companyId === c.id).length}</td>
                     <td className="px-3 py-3 text-sm">{st ? stages.find((x) => x.id === st)?.name : <span className="text-muted">—</span>}</td>
                     <td className="px-3 py-3">
                       <div className="flex gap-1">
